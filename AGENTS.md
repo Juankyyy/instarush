@@ -25,8 +25,8 @@ detecta el archivo visible en pantalla y lo guarda en el álbum
   reescritura total en Kotlin con el mismo applicationId
   `com.instarush.android`.
 - Estado actual: no hay ninguna release de GitHub publicada todavía; la
-  reescritura total está en `versionName 1.0.0` en
-  `app/build.gradle.kts` (sin publicar). Funciona el navegador de Instagram
+  reescritura total tiene decidida como primera release la `v0.2.0`
+  (`versionName`/`versionCode` se fijan en el bump sobre `main`). Funciona el navegador de Instagram
   integrado con sesión local en el propio WebView. Funciona detectar el
   archivo visible (foto, reel, elemento de carrusel, story activa o
   destacada) y guardarlo en `DCIM/InstaRush` vía MediaStore, incluido el
@@ -204,9 +204,10 @@ Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
   `main` publican nada. La release la ejecuta el agente a mano con `gh`,
   solo tras la petición, la elección de versión y el OK del punto 4 del
   Flujo de trabajo.
-- No existen tags todavía: la primera release es `exact v1.0.0` (la
-  `versionName` ya fijada en `app/build.gradle.kts`); sin un tag previo
-  no se calculan `minor` ni `patch`.
+- No existen tags todavía: la primera release es `exact v0.2.0` (decisión
+  del propietario: empezar por debajo de 1.0.0; el bump sobre `main` fija
+  `versionName` y `versionCode`); sin un tag previo no se calculan
+  `minor` ni `patch`.
 - La release se ejecuta desde `main`: el tag apunta al commit de bump en
   `main`. Fuera de ese commit de bump autorizado, nunca se commitea
   directamente en `main`; los cambios llegan por merge/push de `dev`
@@ -219,8 +220,9 @@ Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
   versión indicada, que debe ser mayor que el último tag.
 - Android: el `versionCode` se fija en el commit de bump como
   `major * 1.000.000 + minor * 1.000 + patch` (asumiendo minor y patch
-  menores de 1000), monótono entre versiones. El valor actual (`3` con
-  `1.0.0`, sin publicar) se sustituye por la fórmula en el primer bump.
+  menores de 1000), monótono entre versiones. El placeholder actual en
+  `dev` (`3` con `1.0.0`, sin publicar) se sustituye por la fórmula en el
+  primer bump (para la `0.2.0`: `2000`).
 - Los builds locales siguen usando el valor del archivo de versión del
   proyecto (`app/build.gradle.kts`); no hay override externo de versión.
 - Antes de crear tag o release, comprobar si ya existe un tag/release

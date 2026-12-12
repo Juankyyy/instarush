@@ -1,4 +1,4 @@
-# InstaRush 1.0.0 — Especificación congelada y decisiones de la reescritura
+# InstaRush v0.2.0 — Especificación congelada y decisiones de la reescritura
 
 Documento vivo de la reescritura total. La especificación funcional completa
 (38 conductas) vive en el plan «InstaRush — Reescritura total desde cero» §2.3
@@ -38,7 +38,7 @@ JDK 21 con bytecode JVM 17.
 ## Decisiones por defecto adoptadas
 
 - Kotlin puro en `:domain` (sin Android), Compose Material 3 en `:app`, WebView/OkHttp/MediaStore en `:platform`. Manual DI (composition root), sin Hilt.
-- Mismo applicationId `com.instarush.android`, versionCode 3 (actualiza sobre v0.2.0). El build type `debug` añade `applicationIdSuffix = ".debug"` y `versionNameSuffix = "-debug"`, con etiqueta «InstaRush Debug» en `app/src/debug/res/values/strings.xml`, para convivir con la release en el mismo dispositivo (datos y sesión WebView separados por app; el álbum `DCIM/InstaRush` vía MediaStore es compartido). `release` y `benchmark` no llevan sufijo.
+- Mismo applicationId `com.instarush.android`. Decisión del propietario: la primera release del repo es la `v0.2.0` (por debajo de 1.0.0); el bump sobre `main` fijará `versionCode 2000`, por encima del 2 de la v0.2.0 externa a la que sucede (en `dev` queda el placeholder `3` con `1.0.0` hasta ese bump). El build type `debug` añade `applicationIdSuffix = ".debug"` y `versionNameSuffix = "-debug"`, con etiqueta «InstaRush Debug» en `app/src/debug/res/values/strings.xml`, para convivir con la release en el mismo dispositivo (datos y sesión WebView separados por app; el álbum `DCIM/InstaRush` vía MediaStore es compartido). `release` y `benchmark` no llevan sufijo.
 - Sin persistencia fría del último enlace (solo SavedState/proceso), igual que v0.2.0.
 - DownloadManager desacoplado de la Activity desde el diseño. Foreground service: **NO en el primer corte (decisión cerrada en el Step 6)**: el DownloadManager vive en un scope de aplicación y sobrevive a la rotación y a salir de la pantalla de navegador (verificado con test), pero la muerte del proceso cancela la descarga en curso, sin reanudación. Si el producto confirma después la necesidad de descargar con la app en segundo plano, el servicio `mediaProcessing` observará el mismo `DownloadPort.state` sin reescribir la descarga. Sin persistencia fría del último enlace (solo SavedStateHandle/proceso): no se adopta DataStore.
 - Sin Room, Retrofit, Navigation Compose, Coil ni WorkManager en el primer corte.
@@ -56,10 +56,13 @@ JDK 21 con bytecode JVM 17.
   Alcance consciente: solo startup; los caminos calientes (WebView,
   detección, descarga, mux) quedan fuera del perfil.
   Regenerar con `:baselineprofile:connectedBenchmarkAndroidTest`.
-- Firma release: el AAB/APK release se generan **sin firmar** (unsigned).
-  Canal previsto: Play App Signing desde el AAB, o `signingConfig` alimentado
-  desde fuera del VCS (keystore del usuario) cuando exista; actualizar sobre
-  una instalación v0.2.0 exige la misma clave con la que se firmó aquella.
+- Firma release: `app/build.gradle.kts` define `signingConfig releaseExternal`
+  alimentado desde el `key.properties` local e ignorado de la raíz (ver
+  `key.properties.example`), que apunta a un keystore fuera del VCS; las
+  contraseñas llegan por `INSTARUSH_KEYSTORE_PASSWORD`/`INSTARUSH_KEY_PASSWORD`
+  al compilar. Sin ese fichero local, el release se genera **sin firmar**
+  (unsigned) y no es publicable. Actualizar sobre una instalación v0.2.0
+  exige la misma clave con la que se firmó aquella.
   Los módulos `:macrobenchmark`/`:baselineprofile` usan el build type
   `benchmark` de `:app` (perfilable, firmado con debug) — AGP 9 casa el
   target por nombre de build type, sin `testBuildType`.

@@ -23,10 +23,11 @@ Android 10 or later.
 
 ## Download
 
-There is no GitHub release yet. This rewrite is at `versionName 1.0.0` (the
-successor of v0.2.0) in `app/build.gradle.kts`, and no release has been
-published from it. To use it today, build the debug APK from source (see
-[Development](#development)) and sideload it on an Android 10+ device.
+There is no GitHub release yet. The first release of this rewrite will be
+v0.2.0 (its `versionName`/`versionCode` are set by the release bump on
+`main`), succeeding the external v0.2.0 snapshot. To use it today, build
+the debug APK from source (see [Development](#development)) and sideload
+it on an Android 10+ device.
 
 ## Features
 
