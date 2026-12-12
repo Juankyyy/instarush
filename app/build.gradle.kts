@@ -1,7 +1,51 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     // Sin kotlin-android: AGP 9.0+ trae Kotlin integrado para módulos Android.
     alias(libs.plugins.kotlin.compose)
+}
+
+// Release signing lives outside VCS: the gitignored root key.properties points to an
+// external keystore (storeFile + keyAlias; see key.properties.example), and passwords
+// come from INSTARUSH_KEYSTORE_PASSWORD / INSTARUSH_KEY_PASSWORD at build time.
+// Without that local config, release builds stay unsigned and must not be published.
+val releaseKeystoreProperties = Properties().apply {
+    val propertiesFile = rootProject.file("key.properties")
+    if (propertiesFile.exists()) {
+        try {
+            propertiesFile.inputStream().use { load(it) }
+        } catch (e: Exception) {
+            throw GradleException(
+                "Could not read ${propertiesFile.path}: use forward slashes in storeFile " +
+                    "(e.g. C:/path/to/keystore.jks) or escape every backslash.",
+                e,
+            )
+        }
+    }
+}
+val releaseStoreFile = releaseKeystoreProperties.getProperty("storeFile")
+val releaseKeyAlias = releaseKeystoreProperties.getProperty("keyAlias")
+val hasReleaseStoreFile = !releaseStoreFile.isNullOrBlank()
+val hasReleaseKeyAlias = !releaseKeyAlias.isNullOrBlank()
+val hasReleaseSigning = hasReleaseStoreFile && hasReleaseKeyAlias
+// Resolved against the root project (where key.properties lives), not app/.
+val releaseStoreFilePath = releaseStoreFile?.let { rootProject.file(it) }
+if (hasReleaseStoreFile xor hasReleaseKeyAlias) {
+    logger.warn(
+        "InstaRush release signing is incomplete in key.properties (storeFile and keyAlias " +
+            "must both be set); release builds will be unsigned and must not be published.",
+    )
+}
+if (hasReleaseSigning) {
+    val storePasswordEnv: String? = System.getenv("INSTARUSH_KEYSTORE_PASSWORD")
+    val keyPasswordEnv: String? = System.getenv("INSTARUSH_KEY_PASSWORD")
+    if (storePasswordEnv.isNullOrBlank() || keyPasswordEnv.isNullOrBlank()) {
+        logger.warn(
+            "InstaRush release signing has no password environment variables " +
+                "(INSTARUSH_KEYSTORE_PASSWORD / INSTARUSH_KEY_PASSWORD); signing will fail at packaging time.",
+        )
+    }
 }
 
 android {
@@ -16,6 +60,17 @@ android {
         versionCode = 3
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("releaseExternal") {
+                storeFile = releaseStoreFilePath
+                keyAlias = releaseKeyAlias
+                storePassword = System.getenv("INSTARUSH_KEYSTORE_PASSWORD")
+                keyPassword = System.getenv("INSTARUSH_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -35,6 +90,9 @@ android {
             isShrinkResources = false
         }
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("releaseExternal")
+            }
             // Step 7: R8 full mode + resource shrinking verificados con
             // bundleRelease/assembleRelease (sin reglas de la implementación
             // anterior: solo las necesarias, ver proguard-rules.pro).

@@ -1,0 +1,8 @@
+# Copy this file to key.properties (gitignored, local only, never commit it) and
+# point storeFile at the release keystore, which must live outside this repo.
+# Passwords are NOT stored in this file: provide them through the environment
+# when building a release:
+#   INSTARUSH_KEYSTORE_PASSWORD  (store password)
+#   INSTARUSH_KEY_PASSWORD       (key password)
+storeFile=C:/path/outside/repo/instarush-release.jks
+keyAlias=instarush
