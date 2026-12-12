@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La ventana inicial antes de que Compose pinte; el tema visible es Material 3 de Compose. -->
+    <style name="Theme.InstaRush" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101510</item>
+        <item name="android:statusBarColor">#101510</item>
+        <item name="android:navigationBarColor">#101510</item>
+    </style>
+</resources>

@@ -1,0 +1,19 @@
+{
+  "name": "instarush-detector-ts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Detector TypeScript de InstaRush: se compila con esbuild a assets de :platform.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && npm run build:bootstrap && npm run build:detector",
+    "build:bootstrap": "esbuild src/index-bootstrap.ts --bundle --minify --target=es2020 --outfile=../src/main/assets/detector-bootstrap.js",
+    "build:detector": "esbuild src/index-detector.ts --bundle --minify --target=es2020 --outfile=../src/main/assets/detector.js",
+    "test:ts": "esbuild test/shared.test.ts --bundle --platform=node --format=esm --outfile=test/.build/shared.test.mjs && node --test test/.build/shared.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

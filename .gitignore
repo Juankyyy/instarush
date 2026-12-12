@@ -1,0 +1,25 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+**/build/
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+keystore.properties
+key.properties
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+.kotlin/
+
+# detector-ts (node)
+platform/detector-ts/node_modules/
+platform/detector-ts/test/.build/
+
+# Curated release notes (local only, never committed)
+release-notes/

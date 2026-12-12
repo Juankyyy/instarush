@@ -1,0 +1,109 @@
+# InstaRush 1.0.0 — Especificación congelada y decisiones de la reescritura
+
+Documento vivo de la reescritura total. La especificación funcional completa
+(38 conductas) vive en el plan «InstaRush — Reescritura total desde cero» §2.3
+y §2.4; el snapshot restaurable de v0.2.0 está fuera de este árbol en
+`instarush-snapshot-v0.2.0-20261212` (no borrar hasta cutover confirmado).
+
+## Toolchain fijado (Fase 0, verificado contra Maven el 2026-12-12)
+
+| Componente | Versión |
+|---|---|
+| Gradle Wrapper | 9.3.1 (el probado con AGP 9.1.0; wrapper regenerado/copiado byte a byte de la misma versión) |
+| Android Gradle Plugin | 9.1.0 |
+| Kotlin | 2.4.21 |
+| Compose BOM | 2026.02.01 (ajuste Fase 1, ver abajo) |
+| AndroidX WebKit | 1.18.0 |
+| OkHttp / MockWebServer | 5.3.2 (ajuste Fase 1) |
+| Core KT-X | 1.17.0 (ajuste Fase 1) |
+| Activity Compose | 1.12.2 (ajuste Fase 1) |
+| Lifecycle | 2.9.4 (ajuste Fase 1) |
+| Coroutines | 1.10.2 (ajuste Fase 1) |
+| compileSdk / targetSdk / minSdk | 36 / 36 / 29 |
+| JVM target | 17 (JDK de build en esta máquina: 21) |
+
+Ajustes si una combinación no resuelve: bajar un escalón estable dentro de la
+misma línea (nunca alpha/beta/rc) y anotarlo aquí.
+
+**Ajuste Fase 1 (aplicado y verificado compilando):** las últimas estables
+core 1.19.1, okhttp-android 5.5.1, coroutines-android 1.11.0 y Compose 1.12+
+exigen compileSdk 37; esta máquina solo dispone de plataformas hasta
+android-36 (sdkmanager no publica android-37) y AGP 9.1.0 recomienda máx. 36.
+Se fijó el conjunto estable compatible con SDK 36 indicado en la tabla
+(BOM 2026.02.01 pasa `checkDebugAarMetadata`; WebKit 1.18.0 también compila
+vs 36). Además AGP 9 integra Kotlin (plugin `kotlin-android` retirado en
+módulos Android) y, al no haber JDK 17 instalado, `:domain` usa toolchain
+JDK 21 con bytecode JVM 17.
+
+## Decisiones por defecto adoptadas
+
+- Kotlin puro en `:domain` (sin Android), Compose Material 3 en `:app`, WebView/OkHttp/MediaStore en `:platform`. Manual DI (composition root), sin Hilt.
+- Mismo applicationId `com.instarush.android`, versionCode 3 (actualiza sobre v0.2.0).
+- Sin persistencia fría del último enlace (solo SavedState/proceso), igual que v0.2.0.
+- DownloadManager desacoplado de la Activity desde el diseño. Foreground service: **NO en el primer corte (decisión cerrada en el Step 6)**: el DownloadManager vive en un scope de aplicación y sobrevive a la rotación y a salir de la pantalla de navegador (verificado con test), pero la muerte del proceso cancela la descarga en curso, sin reanudación. Si el producto confirma después la necesidad de descargar con la app en segundo plano, el servicio `mediaProcessing` observará el mismo `DownloadPort.state` sin reescribir la descarga. Sin persistencia fría del último enlace (solo SavedStateHandle/proceso): no se adopta DataStore.
+- Sin Room, Retrofit, Navigation Compose, Coil ni WorkManager en el primer corte.
+- Detector TypeScript compilado con esbuild a assets; el bundle generado se versiona y se regenera con `npm run build` en `platform/detector-ts`.
+
+## Release hardening (Step 7, medido en el AVD `sleepy3`, API 36)
+
+- R8 full mode + resource shrinking: **APK release 2,56 MB / AAB 3,46 MB**
+  (debug con Compose tooling: 31,6 MB). `lintVitalRelease` en verde.
+- Baseline Profile generado en emulador desde el arranque a la bienvenida
+  (14.858 reglas): `app/src/release/baselineProfiles/baseline-prof.txt`
+  (srcDir `release/baselineProfiles` que registra AGP 9.1; bajo `generated/`
+  NO se fusiona y el APK saldría solo con perfiles de librerías — verificado
+  buscando las clases propias en el perfil fusionado y en el reescrito por R8).
+  Alcance consciente: solo startup; los caminos calientes (WebView,
+  detección, descarga, mux) quedan fuera del perfil.
+  Regenerar con `:baselineprofile:connectedBenchmarkAndroidTest`.
+- Firma release: el AAB/APK release se generan **sin firmar** (unsigned).
+  Canal previsto: Play App Signing desde el AAB, o `signingConfig` alimentado
+  desde fuera del VCS (keystore del usuario) cuando exista; actualizar sobre
+  una instalación v0.2.0 exige la misma clave con la que se firmó aquella.
+  Los módulos `:macrobenchmark`/`:baselineprofile` usan el build type
+  `benchmark` de `:app` (perfilable, firmado con debug) — AGP 9 casa el
+  target por nombre de build type, sin `testBuildType`.
+- Macrobenchmark de arranque a la bienvenida (`CompilationMode.None`, 5
+  iteraciones): **mediana TTID 244,8 ms** (rango 178–300 ms tras la primera
+  corrida fría de 3.157 ms). El error EMULATOR se suprime explícitamente:
+  las cifras son indicativas (solo comparables antes/después en el mismo
+  AVD), no representativas de dispositivos reales.
+- Instrumentados en el mismo AVD: `:platform:connectedDebugAndroidTest`
+  5/5 y `:app:connectedDebugAndroidTest` 2/2 en verde. Las muestras AV de
+  test se regeneraron con ffmpeg (`-use_editlist 0`, sin priming AAC que
+  MediaExtractor reporta como tiempo negativo).
+
+## Validación local del Step 8 (emulador, sin cuentas)
+
+Ejecutado en el AVD `sleepy3` (API 36) antes del cutover:
+
+- Instrumentados reales: `:platform:connectedDebugAndroidTest` 8/8 (MediaStore
+  con pending y cancelación, mux de muestras regeneradas, y fixtures del
+  detector DOM en WebView contra HTML local: vídeo visible → `ready`,
+  formulario de login visible → `login`, página sin medios → `empty`) y
+  `:app:connectedDebugAndroidTest` 2/2 (smoke Compose).
+- UI real en emulador: bienvenida legible en claro y oscuro (la raíz lleva
+  `Surface` para aportar fondo y color de contenido; sin ella el título
+  quedaba oscuro sobre oscuro en oscuro — detectado por captura), rotación
+  sin perder la pantalla, Instagram real carga en el WebView (landing sin
+  sesión), intent compartido `SEND` con un enlace `/p/…` abre la URL y
+  sincroniza la barra, y «Detectar archivo» ante el muro de login responde
+  «No se encontró un archivo visible…» sin ofrecer guardado falso.
+- Arranque en frío comparativo (`am start -W`, mismo AVD, 5 corridas,
+  emulador ruidoso → indicativo): v0.2.0 (APK del snapshot) ≈ 3,0 s de
+  mediana; nueva versión en build benchmark ≈ 2,1 s. El TTID del
+  macrobenchmark (build benchmark) fue 244,8 ms de mediana.
+- Pendiente del usuario (matriz §13 del plan, requiere dispositivo real y
+  cuentas autorizadas): post/carrusel/reel/stories/destacadas públicas y
+  privadas con cuenta seguidora y sin seguir, flujo de login y vuelta al
+  enlace, challenge/429 naturales, rotación/teclado/muerte de proceso en
+  dispositivo, WebView antigua sin document-start, instalación sobre
+  v0.2.0 con la misma firma y comparación de tiempos en la misma red.
+
+## Baseline
+
+v0.2.0 compilaba en esta máquina (JDK 21, SDK 36, Gradle 9.3.1/AGP 9.1.0) y
+su APK de referencia está en el snapshot. Sin dispositivo/emulador conectado
+durante la reescritura: no hay tiempos base de arranque/detección/descarga ni
+versión de Android System WebView registrada; pendientes para Fase 7/8 con
+dispositivo real.

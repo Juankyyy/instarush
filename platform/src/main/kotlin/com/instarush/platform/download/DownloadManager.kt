@@ -1,0 +1,334 @@
+package com.instarush.platform.download
+
+import com.instarush.domain.error.AppError
+import com.instarush.domain.error.DomainException
+import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.MediaKind
+import com.instarush.domain.policy.DownloadLimits
+import com.instarush.domain.policy.DownloadRequestPolicy
+import com.instarush.domain.policy.MediaMimePolicy
+import com.instarush.domain.port.AppLogger
+import com.instarush.domain.port.DownloadPort
+import com.instarush.domain.port.DownloadUiState
+import com.instarush.domain.port.GalleryCopyPort
+import com.instarush.domain.port.GallerySession
+import com.instarush.domain.port.GalleryWriterPort
+import com.instarush.domain.port.MediaDownloaderPort
+import com.instarush.domain.port.TrackMuxerPort
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Orquestación de la descarga con scope de aplicación (no de pantalla):
+ * rotar o salir de la pantalla no la cancela; solo [cancel] explícito o el
+ * timeout total. Las pistas de story se descargan en paralelo con un
+ * contador conjunto de bytes y siempre se limpian los temporales.
+ *
+ * Sin servicio en primer plano en el primer corte (decisión Step 6): la
+ * muerte del proceso cancela la descarga; el estado observable por UI y
+ * por un futuro servicio es este mismo [state].
+ */
+class DownloadManager(
+    private val downloader: MediaDownloaderPort,
+    private val gallery: GalleryWriterPort,
+    private val galleryCopy: GalleryCopyPort,
+    private val muxer: TrackMuxerPort,
+    private val tempRoot: File,
+    private val logger: AppLogger,
+    appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) : DownloadPort {
+
+    private val scope = appScope
+
+    private val _state = MutableStateFlow<DownloadUiState>(DownloadUiState.Idle)
+    override val state: StateFlow<DownloadUiState> = _state.asStateFlow()
+
+    private val _progress = MutableSharedFlow<Pair<Long, Long?>>(
+        replay = 0,
+        extraBufferCapacity = 16,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    override val progress: Flow<Pair<Long, Long?>> = _progress.asSharedFlow()
+
+    @Volatile
+    private var job: Job? = null
+
+    private val cancelRequested = AtomicBoolean(false)
+
+    @Volatile
+    private var lastProgressEmitMs: Long = 0L
+
+    /** Últimos bytes emitidos: la emisión de progreso es monótona incluso con pistas en paralelo. */
+    private val lastEmittedBytes = AtomicLong(0L)
+    private val progressLock = Any()
+
+    override fun start(request: DownloadRequest) {
+        if (job?.isActive == true) return
+        cancelRequested.set(false)
+        lastProgressEmitMs = 0L
+        lastEmittedBytes.set(0L)
+        _state.value = DownloadUiState.Running(bytesCopied = 0L, totalBytes = null)
+        job = scope.launch {
+            runDownload(request)
+        }
+    }
+
+    override fun cancel() {
+        cancelRequested.set(true)
+        job?.cancel(CancellationException("user cancelled"))
+    }
+
+    private suspend fun runDownload(request: DownloadRequest) {
+        val startedAt = System.nanoTime()
+        try {
+            DownloadRequestPolicy.validate(request)?.let { error ->
+                _state.value = DownloadUiState.Failed(error)
+                return
+            }
+            val uri = withTimeout(DownloadLimits.TIME_LIMIT_MILLIS) {
+                execute(request)
+            }
+            _state.value = DownloadUiState.Completed(uri)
+            logger.event(
+                "download.complete",
+                durationMs = elapsedMs(startedAt),
+                attributes = mapOf("kind" to request.kind.name),
+            )
+        } catch (error: CancellationException) {
+            // Timeout total vs cancelación del usuario: se distinguen por la marca.
+            val failed = if (cancelRequested.get()) {
+                DownloadUiState.Failed(AppError.DownloadCancelled)
+            } else {
+                DownloadUiState.Failed(AppError.DownloadTimeout)
+            }
+            _state.value = failed
+            logger.event("download.failed", attributes = mapOf("error" to failed.errorName()))
+        } catch (error: DomainException) {
+            _state.value = DownloadUiState.Failed(error.error)
+            logger.event(
+                "download.failed",
+                durationMs = elapsedMs(startedAt),
+                attributes = mapOf("error" to error.error.javaClass.simpleName),
+            )
+        } catch (error: IOException) {
+            _state.value = DownloadUiState.Failed(AppError.Unknown("download IO"))
+            logger.error(AppError.Unknown("download IO"), error.message)
+        } catch (error: Exception) {
+            _state.value = DownloadUiState.Failed(AppError.Unknown("download failed"))
+            logger.error(AppError.Unknown("download failed"), error.message)
+        }
+    }
+
+    private suspend fun execute(request: DownloadRequest): String = when (request) {
+        is DownloadRequest.Single -> executeSingle(request)
+        is DownloadRequest.Tracks -> executeTracks(request)
+    }
+
+    private suspend fun executeSingle(request: DownloadRequest.Single): String {
+        var session: GallerySession? = null
+        return try {
+            val copied = downloader.downloadTo(
+                url = request.url,
+                validateMime = { mime ->
+                    if (MediaMimePolicy.isCompatibleSingle(mime, request.kind)) {
+                        null
+                    } else {
+                        AppError.InvalidMediaFormat
+                    }
+                },
+                openSink = { mime, total ->
+                    val opened = gallery.begin(mime, total ?: -1L)
+                    session = opened
+                    opened.output
+                },
+                onProgress = ::emitProgress,
+            )
+            val active = session ?: throw DomainException(AppError.GalleryWriteFailed)
+            active.publish(copied)
+            active.uri
+        } catch (error: DomainException) {
+            session?.abort()
+            throw error
+        } catch (error: CancellationException) {
+            session?.abort()
+            throw error
+        } catch (error: Exception) {
+            session?.abort()
+            throw DomainException(AppError.Unknown("download failed"), error)
+        }
+    }
+
+    private suspend fun executeTracks(request: DownloadRequest.Tracks): String {
+        val jobDir = File(tempRoot, "story-${UUID.randomUUID()}")
+        jobDir.mkdirs()
+        val videoFile = File(jobDir, "video.mp4")
+        val audioFile = File(jobDir, "audio.m4a")
+        val mergedFile = File(jobDir, "merged.mp4")
+        try {
+            // Contador conjunto: la suma de ambas pistas no puede superar el límite.
+            val sharedBytes = AtomicLong(0L)
+            // Progreso agregado y monótono: contadores por pista; el estado
+            // muestra la suma y el total solo cuando ambas pistas lo declaran.
+            val videoBytes = AtomicLong(0L)
+            val audioBytes = AtomicLong(0L)
+            val videoTotal = AtomicLong(-1L)
+            val audioTotal = AtomicLong(-1L)
+            fun trackProgress(isVideo: Boolean, bytes: Long, total: Long?) {
+                if (isVideo) {
+                    videoBytes.set(bytes)
+                    if (total != null) videoTotal.set(total)
+                } else {
+                    audioBytes.set(bytes)
+                    if (total != null) audioTotal.set(total)
+                }
+                val vt = videoTotal.get()
+                val at = audioTotal.get()
+                val combinedTotal = if (vt >= 0L && at >= 0L) vt + at else null
+                emitProgress(videoBytes.get() + audioBytes.get(), combinedTotal)
+            }
+            coroutineScope {
+                val videoJob = async {
+                    downloadTrack(
+                        url = request.videoUrl,
+                        expectedMime = MediaMimePolicy.VIDEO_TRACK_MIME,
+                        destination = videoFile,
+                        sharedBytes = sharedBytes,
+                        onTrackProgress = { bytes, total -> trackProgress(true, bytes, total) },
+                    )
+                }
+                val audioJob = async {
+                    downloadTrack(
+                        url = request.audioUrl,
+                        expectedMime = MediaMimePolicy.AUDIO_TRACK_MIME,
+                        destination = audioFile,
+                        sharedBytes = sharedBytes,
+                        onTrackProgress = { bytes, total -> trackProgress(false, bytes, total) },
+                    )
+                }
+                videoJob.await()
+                audioJob.await()
+            }
+            val muxStartedAt = System.nanoTime()
+            muxer.mux(videoFile, audioFile, mergedFile)
+            logger.event("mux", durationMs = elapsedMs(muxStartedAt))
+            FileInputStream(mergedFile).use { input ->
+                return galleryCopy.publishFrom(
+                    input = input,
+                    mimeType = MediaMimePolicy.MUXED_MIME,
+                    expectedBytes = mergedFile.length(),
+                )
+            }
+        } finally {
+            // Los tres temporales se borran siempre, también si el mux falla.
+            runCatching { jobDir.deleteRecursively() }
+        }
+    }
+
+    private suspend fun downloadTrack(
+        url: String,
+        expectedMime: String,
+        destination: File,
+        sharedBytes: AtomicLong,
+        onTrackProgress: (bytesCopied: Long, totalBytes: Long?) -> Unit,
+    ) {
+        destination.parentFile?.mkdirs()
+        var trackSink: CountingSink? = null
+        try {
+            downloader.downloadTo(
+                url = url,
+                validateMime = { mime ->
+                    if (MediaMimePolicy.isCompatibleTrack(mime, expectedMime)) {
+                        null
+                    } else {
+                        AppError.InvalidMediaFormat
+                    }
+                },
+                openSink = { _, _ ->
+                    CountingSink(FileOutputStream(destination), sharedBytes)
+                        .also { trackSink = it }
+                },
+                onProgress = onTrackProgress,
+            )
+        } finally {
+            // El sink es nuestro (temporal): cerrarlo siempre para poder
+            // muxar y borrar el fichero después.
+            runCatching { trackSink?.close() }
+        }
+    }
+
+    private fun emitProgress(bytesCopied: Long, totalBytes: Long?) {
+        // Serializado: dos pistas en hilos IO distintos no pueden emitir en
+        // orden inverso al calculado (la suma nunca retrocede).
+        synchronized(progressLock) {
+            if (bytesCopied < lastEmittedBytes.get()) return
+            lastEmittedBytes.set(bytesCopied)
+            _state.value = DownloadUiState.Running(bytesCopied = bytesCopied, totalBytes = totalBytes)
+            val now = System.currentTimeMillis()
+            val finished = totalBytes != null && bytesCopied >= totalBytes
+            if (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS || bytesCopied == 0L || finished) {
+                lastProgressEmitMs = now
+                _progress.tryEmit(bytesCopied to totalBytes)
+            }
+        }
+    }
+
+    private fun elapsedMs(startedAtNanos: Long): Long = (System.nanoTime() - startedAtNanos) / 1_000_000L
+
+    private fun DownloadUiState.errorName(): String = when (this) {
+        is DownloadUiState.Failed -> error.javaClass.simpleName
+        else -> "unknown"
+    }
+
+    /** Sink con límite conjunto: aborta en cuanto la suma supera el máximo. */
+    private class CountingSink(
+        private val delegate: OutputStream,
+        private val sharedBytes: AtomicLong,
+    ) : OutputStream() {
+
+        override fun write(b: Int) {
+            addAndCheck(1L)
+            delegate.write(b)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            addAndCheck(len.toLong())
+            delegate.write(b, off, len)
+        }
+
+        override fun flush() = delegate.flush()
+
+        override fun close() = delegate.close()
+
+        private fun addAndCheck(count: Long) {
+            val total = sharedBytes.addAndGet(count)
+            if (total > DownloadLimits.MAX_BYTES) {
+                throw DomainException(AppError.MediaTooLarge(DownloadLimits.MAX_BYTES))
+            }
+        }
+    }
+
+    companion object {
+        private const val PROGRESS_THROTTLE_MS = 100L
+    }
+}
