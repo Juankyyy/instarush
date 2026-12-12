@@ -57,8 +57,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         // Mayor que el 2 de v0.2.0 para actualizar sobre la instalación actual.
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 2000
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
