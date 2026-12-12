@@ -38,7 +38,7 @@ JDK 21 con bytecode JVM 17.
 ## Decisiones por defecto adoptadas
 
 - Kotlin puro en `:domain` (sin Android), Compose Material 3 en `:app`, WebView/OkHttp/MediaStore en `:platform`. Manual DI (composition root), sin Hilt.
-- Mismo applicationId `com.instarush.android`, versionCode 3 (actualiza sobre v0.2.0).
+- Mismo applicationId `com.instarush.android`, versionCode 3 (actualiza sobre v0.2.0). El build type `debug` añade `applicationIdSuffix = ".debug"` y `versionNameSuffix = "-debug"`, con etiqueta «InstaRush Debug» en `app/src/debug/res/values/strings.xml`, para convivir con la release en el mismo dispositivo (datos y sesión WebView separados por app; el álbum `DCIM/InstaRush` vía MediaStore es compartido). `release` y `benchmark` no llevan sufijo.
 - Sin persistencia fría del último enlace (solo SavedState/proceso), igual que v0.2.0.
 - DownloadManager desacoplado de la Activity desde el diseño. Foreground service: **NO en el primer corte (decisión cerrada en el Step 6)**: el DownloadManager vive en un scope de aplicación y sobrevive a la rotación y a salir de la pantalla de navegador (verificado con test), pero la muerte del proceso cancela la descarga en curso, sin reanudación. Si el producto confirma después la necesidad de descargar con la app en segundo plano, el servicio `mediaProcessing` observará el mismo `DownloadPort.state` sin reescribir la descarga. Sin persistencia fría del último enlace (solo SavedStateHandle/proceso): no se adopta DataStore.
 - Sin Room, Retrofit, Navigation Compose, Coil ni WorkManager en el primer corte.

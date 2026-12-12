@@ -19,6 +19,12 @@ android {
     }
 
     buildTypes {
+        // Debug convive con release en el mismo dispositivo: otro applicationId
+        // (datos/login WebView separados; la galería DCIM/InstaRush se comparte).
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         // Tipo para macrobenchmark/perfiles: como release pero profileable
         // (ver src/benchmark/AndroidManifest.xml) y firmado para el emulador.
         val benchmark by creating {
