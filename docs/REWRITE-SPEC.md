@@ -61,8 +61,17 @@ JDK 21 con bytecode JVM 17.
   `key.properties.example`), que apunta a un keystore fuera del VCS; las
   contraseñas llegan por `INSTARUSH_KEYSTORE_PASSWORD`/`INSTARUSH_KEY_PASSWORD`
   al compilar. Sin ese fichero local, el release se genera **sin firmar**
-  (unsigned) y no es publicable. Actualizar sobre una instalación v0.2.0
-  exige la misma clave con la que se firmó aquella.
+  (unsigned) y no es publicable. Todas las actualizaciones futuras exigen
+  conservar esa misma clave.
+- Identidad de firma inicial: la v0.2.0 externa nunca se publicó y su snapshot no
+  define `signingConfig` (solo existían instalaciones locales firmadas con la
+  clave debug automática), así que la primera release del repo estrena un
+  keystore de release nuevo fuera del VCS (alias `instarush`, RSA 4096; huella
+  SHA-256 del certificado: `f863d6a09ec15c57b00267b511f84f1688ca7161d7edaa43ffa118f56931d189`).
+  Ese keystore es desde ahora la identidad de firma a conservar, con copia de
+  seguridad bajo control del propietario. La instalación local debug de la
+  v0.2.0 se desinstala una vez al pasar a la release firmada (la galería
+  `DCIM/InstaRush` se conserva; solo se pierde la sesión WebView local).
   Los módulos `:macrobenchmark`/`:baselineprofile` usan el build type
   `benchmark` de `:app` (perfilable, firmado con debug) — AGP 9 casa el
   target por nombre de build type, sin `testBuildType`.
