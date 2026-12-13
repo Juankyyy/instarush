@@ -1,4 +1,4 @@
-import { cdnUrl } from "./shared.ts";
+import { cdnUrl, progressiveUrl, type HighlightDiagnostics } from "./shared.ts";
 
 /**
  * Detector DOM bajo demanda, en dos fases:
@@ -85,19 +85,19 @@ function visibleRect(element: Element): Rect | null {
 }
 
 function mediaUrl(element: HTMLImageElement | HTMLVideoElement): string | null {
-  const current = cdnUrl(element.currentSrc, page);
-  if (current) return current.href;
   if (element.tagName === "VIDEO") {
     const video = element as HTMLVideoElement;
-    const fromAttr = cdnUrl(video.getAttribute("src"), page);
-    if (fromAttr) return fromAttr.href;
+    const direct = progressiveUrl(video.currentSrc, page) ?? progressiveUrl(video.getAttribute("src"), page);
+    if (direct) return direct;
     for (const source of Array.from(video.querySelectorAll("source[src]"))) {
-      const found = cdnUrl(source.getAttribute("src"), page);
-      if (found) return found.href;
+      const found = progressiveUrl(source.getAttribute("src"), page);
+      if (found) return found;
     }
     return null;
   }
   const image = element as HTMLImageElement;
+  const current = cdnUrl(image.currentSrc, page);
+  if (current) return current.href;
   const fromAttr = cdnUrl(image.getAttribute("src"), page);
   if (fromAttr) return fromAttr.href;
   const entries = (image.getAttribute("srcset") ?? "").split(/,\s*(?=https:\/\/)/);
@@ -193,6 +193,7 @@ function viewportDiagnostics(
   const bounds = video?.getBoundingClientRect();
   const visual = window.visualViewport;
   const scroller = document.scrollingElement;
+  const highlight: HighlightDiagnostics | undefined = selected?.video && !selected.url ? {} : undefined;
   return {
     elements: elements.length,
     videos: videos.length,
@@ -213,6 +214,8 @@ function viewportDiagnostics(
     readyState: video?.readyState,
     muted: video?.muted,
     source: src?.startsWith("blob:") ? "blob" : src?.startsWith("https:") ? "https" : src ? "other" : "none",
+    selectedKind: selected ? (selected.video ? "video" : "image") : "none",
+    highlight,
   };
 }
 
@@ -302,7 +305,9 @@ export function detectVisible(includeDiagnostics = false): DetectPayload {
     elements.every((element) => element.tagName !== "VIDEO" || element === selected.element);
   const resolvedVideo =
     !selected.url && selected.video && typeof window.__instaRushStoryVideo === "function"
-      ? window.__instaRushStoryVideo(selected.element as HTMLVideoElement, onlyVisibleVideo, allowReelPermalink)
+      ? window.__instaRushStoryVideo(
+        selected.element as HTMLVideoElement, onlyVisibleVideo, allowReelPermalink, diagnostics?.highlight,
+      )
       : null;
   const url = selected.url ?? resolvedVideo?.url;
   if (!url) {

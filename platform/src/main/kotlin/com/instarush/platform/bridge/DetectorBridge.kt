@@ -171,6 +171,21 @@ class DetectorBridge(
             val source = data["source"]
             if (source is String && source in setOf("blob", "https", "other", "none")) put("source", source)
             (data["muted"] as? Boolean)?.let { put("muted", it.toString()) }
+            val selectedKind = data["selectedKind"]
+            if (selectedKind is String && selectedKind in setOf("image", "video", "none")) {
+                put("selectedKind", selectedKind)
+            }
+            val highlight = data["highlight"] as? Map<*, *>
+            val lookup = highlight?.get("lookup")
+            if (lookup is String && lookup in HIGHLIGHT_LOOKUPS) {
+                put("highlightLookup", lookup)
+                val segments = highlight["segments"] as? Int
+                val index = highlight["index"] as? Int
+                if (segments != null && segments in 1..64) {
+                    put("highlightSegments", segments.toString())
+                    if (index != null && index in -1 until segments) put("highlightIndex", index.toString())
+                }
+            }
         }
         logger.event("detect.viewport", attributes = attributes)
     }
@@ -217,6 +232,10 @@ class DetectorBridge(
             "elements", "videos", "preliminary", "attempts", "clipped", "covered",
             "clientWidth", "clientHeight", "visualWidth", "visualHeight", "scale", "offsetLeft", "offsetTop",
             "scrollTop", "scrollHeight", "videoTop", "videoHeight", "readyState",
+        )
+        private val HIGHLIGHT_LOOKUPS = setOf(
+            "id", "poster", "position", "player-ambiguous", "collection-missing", "progress-missing",
+            "position-unclear", "list-mismatch", "video-metadata-missing", "identity-conflict",
         )
     }
 }

@@ -65,8 +65,10 @@ player's MP4 in the data Instagram uses to play it
 re-encoding). Opening a reel by its individual link also lets InstaRush
 match it against the reel code in those data. In the home feed, InstaRush
 can identify a post by the link on its timestamp and use the active
-carousel position to match the selected video. If the player exposes
-no compatible file, the app tells you.
+carousel position to match the selected video. In highlights, InstaRush
+can match a video against the collection and the active item, including
+a highlight with a single item. If the player exposes no compatible
+file, the app tells you.
 Only save content you own or have permission to save.
 
 **Cuenta → Borrar sesión local** clears the InstaRush session. On older

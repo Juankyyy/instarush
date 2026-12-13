@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import type { StorySource } from "../src/shared.ts";
+import { TextDecoder, TextEncoder } from "node:util";
+import type { HighlightDiagnostics, StorySource } from "../src/shared.ts";
 
 const origin = "https://www.instagram.com";
 const cdn = "https://scontent.cdninstagram.com";
@@ -130,12 +131,15 @@ function detectInPage(
   elementsFromPoint: (x: number, y: number) => object[],
   entries: unknown[],
   inDialog = false,
+  includeDiagnostics = false,
+  parseManifest?: () => object,
 ) {
   const context = {
-    window: { get top() { return this; } },
+    window: { get top() { return this; }, addEventListener() {}, requestAnimationFrame: () => 1 },
     location: { origin, pathname, href: origin + pathname },
     document: {
       documentElement: { clientWidth: 360, clientHeight: 760 },
+      body: scope,
       querySelector: () => scope,
       querySelectorAll: (selector: string) => {
         if (selector === 'script[type="application/json"]') {
@@ -145,11 +149,15 @@ function detectInPage(
       },
       elementsFromPoint,
     },
-    getComputedStyle: () => ({ visibility: "visible", display: "block", opacity: "1" }),
+    getComputedStyle: () => ({
+      visibility: "visible", display: "block", opacity: "1", overflowX: "visible", overflowY: "visible",
+    }),
+    MutationObserver: class { observe() {} },
     XMLHttpRequest: class { send() {} },
+    DOMParser: class { parseFromString = parseManifest },
     URL,
   };
-  return runInNewContext(`${bootstrap}\n${detector}\nwindow.__instaRushDetect("test");`, context);
+  return runInNewContext(`${bootstrap}\n${detector}\nwindow.__instaRushDetect("test", ${includeDiagnostics});`, context);
 }
 
 function detectReel(pathname: string, otherPlayer = false, inDialog = false) {
@@ -164,6 +172,335 @@ function detectReel(pathname: string, otherPlayer = false, inDialog = false) {
   const entries = [{ ...videoMetadata("101", firstVideo), code: "AbC123" }];
   return detectInPage(pathname, scope, () => [player], entries, inDialog);
 }
+
+const thirdVideo = `${cdn}/third.mp4`;
+const itemPoster = `${cdn}/item302.jpg`;
+
+function makeHighlightProgress(
+  fills: number[], marked: number[] = [], extraRow = false, translations: Record<number, number> = {},
+) {
+  const width = fills.length === 1 ? 350 : 24;
+  const makeRow = () => {
+    const segments = fills.map((fill, index) => {
+      const left = 37 + index * (width + 2);
+      const rect = (w: number, x = left) => ({ left: x, width: w, right: x + w, height: 2, top: 8, bottom: 10 });
+      const translation = translations[index];
+      const firstElementChild = translation === undefined
+        ? { children: [], getBoundingClientRect: () => rect(fill) }
+        : {
+            children: [],
+            style: { transform: `translateX(${translation}%)` },
+            getBoundingClientRect: () => rect(width, left + width * translation / 100),
+          };
+      return {
+        children: [firstElementChild],
+        childElementCount: 1,
+        firstElementChild,
+        getBoundingClientRect: () => rect(width),
+        matches: () => marked.includes(index),
+        querySelector: () => null,
+        querySelectorAll: () => [firstElementChild],
+      };
+    });
+    return [{ children: segments }, ...segments, ...segments.map((segment) => segment.firstElementChild)];
+  };
+  const elements = [...makeRow(), ...(extraRow ? makeRow() : [])];
+  return { parentElement: null, querySelectorAll: (selector: string) => selector === "*" ? elements : [] };
+}
+
+function resolveHighlight(options: {
+  fills?: number[];
+  marked?: number[];
+  collectionInData?: string;
+  routeId?: string;
+  poster?: string;
+  extraRow?: boolean;
+  conflictingList?: boolean;
+  twoArraysInCollection?: boolean;
+  photoAtActive?: boolean;
+  shortList?: boolean;
+  singleItem?: boolean;
+  ancestorId?: string;
+  multiplePlayers?: boolean;
+  diagnostics?: HighlightDiagnostics;
+  translations?: Record<number, number>;
+  trackOverflow?: string;
+} = {}) {
+  const fills = options.fills ?? [24, 12, 0];
+  const routeId = options.routeId ?? "999";
+  const collectionInData = options.collectionInData ?? "999";
+  const allItems = [
+    { pk: "301", video_url: firstVideo },
+    options.photoAtActive
+      ? { pk: "302" }
+      : { pk: "302", video_url: secondVideo, image_versions2: { candidates: [{ url: itemPoster }] } },
+    { pk: "303", video_url: thirdVideo },
+  ];
+  const items = options.singleItem ? allItems.slice(0, 1) : options.shortList ? allItems.slice(0, 2) : allItems;
+  const scriptText = options.twoArraysInCollection
+    ? JSON.stringify({ highlight: { id: collectionInData, items, related: [...items].reverse() } })
+    : JSON.stringify({ highlight: { id: collectionInData, items } });
+  const scriptTexts = options.conflictingList
+    ? [scriptText, JSON.stringify({ highlight: { id: collectionInData, items: [...items].reverse() } })]
+    : [scriptText];
+  const viewerWrapper = makeHighlightProgress(fills, options.marked, options.extraRow, options.translations);
+  const window: {
+    top?: object;
+    __instaRushStoryVideo?: (
+      video: object, onlyVisibleVideo: boolean, allowReelPermalink: boolean, diagnostics?: HighlightDiagnostics,
+    ) => StorySource | null;
+  } = {};
+  window.top = window;
+  Object.assign(window, { addEventListener() {}, requestAnimationFrame: () => 1 });
+  runInNewContext(bootstrap, {
+    window,
+    location: { origin, pathname: `/stories/highlights/${routeId}/` },
+    document: {
+      querySelectorAll: (selector: string) =>
+        selector === 'script[type="application/json"]' ? scriptTexts.map((textContent) => ({ textContent })) : [],
+    },
+    getComputedStyle: () => ({ overflowX: options.trackOverflow ?? "hidden" }),
+    MutationObserver: class { observe() {} },
+    XMLHttpRequest: class { send() {} },
+    URL,
+  });
+  assert.ok(window.__instaRushStoryVideo);
+  return window.__instaRushStoryVideo(
+    {
+      parentElement: viewerWrapper,
+      closest: () => options.ancestorId ? { getAttribute: () => options.ancestorId } : null,
+      poster: options.poster ?? "",
+      getBoundingClientRect: () => ({ top: 0, left: 29, width: 378, height: 672, right: 407, bottom: 672 }),
+    },
+    !options.multiplePlayers,
+    false,
+    options.diagnostics,
+  );
+}
+
+test("resolves the active highlight item by its playing segment", () => {
+  assert.equal(resolveHighlight()?.url, secondVideo);
+  assert.equal(resolveHighlight({ fills: [6, 24, 24] })?.url, firstVideo);
+  // Completed segments may use an inset track narrower than the segment box.
+  assert.equal(resolveHighlight({ fills: [22, 22, 10] })?.url, thirdVideo);
+  // First item playing, with no completed segment before it.
+  assert.equal(resolveHighlight({ fills: [12, 0, 0] })?.url, firstVideo);
+  // An ancestor carrying the collection ID must not block positional resolution.
+  assert.equal(resolveHighlight({ ancestorId: "999" })?.url, secondVideo);
+});
+
+test("does not guess a highlight item without one partial segment in the collection", () => {
+  assert.equal(resolveHighlight({ fills: [0, 0, 0] }), null);
+  assert.equal(resolveHighlight({ fills: [24, 24, 24] }), null);
+  assert.equal(resolveHighlight({ fills: [12, 12, 0] }), null);
+  assert.equal(resolveHighlight({ fills: [24, 12] }), null);
+  assert.equal(resolveHighlight({ collectionInData: "888" }), null);
+  assert.equal(resolveHighlight({ extraRow: true }), null);
+  assert.equal(resolveHighlight({ conflictingList: true }), null);
+  assert.equal(resolveHighlight({ twoArraysInCollection: true }), null);
+  assert.equal(resolveHighlight({ photoAtActive: true }), null);
+  assert.equal(resolveHighlight({ ancestorId: "998" }), null);
+  assert.equal(resolveHighlight({ multiplePlayers: true }), null);
+});
+
+test("one verified highlight item does not need a partially filled track", () => {
+  assert.equal(resolveHighlight({ singleItem: true, fills: [0] })?.url, firstVideo);
+  assert.equal(resolveHighlight({ singleItem: true, fills: [12, 0, 0] }), null);
+  assert.equal(resolveHighlight({ singleItem: true, fills: [] }), null);
+  assert.equal(resolveHighlight({ fills: [0] }), null);
+});
+
+test("an explicit active marker can identify an unfilled track when the collection matches exactly", () => {
+  const diagnostics: HighlightDiagnostics = {};
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], marked: [1], diagnostics })?.url, secondVideo);
+  assert.deepEqual(diagnostics, { lookup: "position", segments: 3, index: 1 });
+  assert.equal(resolveHighlight({ fills: [24, 0, 0], marked: [1] })?.url, secondVideo);
+  assert.equal(resolveHighlight({ marked: [2] }), null);
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], marked: [0, 1] }), null);
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], marked: [1], shortList: true }), null);
+});
+
+test("resolves the clipped sliding fill without relying on a smaller bounding width", () => {
+  for (const translation of [-100, -40.0538, 0]) {
+    assert.equal(resolveHighlight({ fills: [0, 0, 0], translations: { 1: translation } })?.url, secondVideo);
+  }
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], translations: { 0: -25, 1: -25 } }), null);
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], translations: { 1: -40 }, marked: [2] }), null);
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], translations: { 1: -40 }, trackOverflow: "visible" }), null);
+  assert.equal(resolveHighlight({ fills: [0, 0, 0], translations: { 1: -40 }, photoAtActive: true }), null);
+});
+
+test("a short loaded prefix still resolves when the active index is inside it", () => {
+  assert.equal(resolveHighlight({ shortList: true })?.url, secondVideo);
+});
+
+async function resolveHighlightGeneric(options: {
+  ambiguous?: boolean;
+  overflow?: boolean;
+  ndjson?: boolean;
+  anchoredEmptyScript?: boolean;
+  raceFromHome?: boolean;
+  shortGeneric?: boolean;
+  prefixedCollection?: string;
+  keyedCollection?: boolean;
+  marked?: number[];
+} = {}) {
+  const wrapper = makeHighlightProgress(options.marked ? [0, 0, 0] : [24, 12, 0], options.marked);
+  const items = [
+    { pk: "301", video_url: firstVideo },
+    { pk: "302", video_url: secondVideo },
+    { pk: "303", video_url: thirdVideo },
+  ];
+  const permutations = [
+    items,
+    [...items].reverse(),
+    [items[1], items[0], items[2]],
+    [items[2], items[0], items[1]],
+    [items[1], items[2], items[0]],
+  ];
+  const payload = options.keyedCollection
+    ? { reels: { "highlight:999": { items } } }
+    : options.prefixedCollection
+      ? { reels_media: [{ id: options.prefixedCollection, items }] }
+      : options.overflow
+    ? Object.fromEntries(permutations.map((list, i) => [`list${i}`, list]))
+    : options.ambiguous
+      ? { a: items, b: [...items].reverse() }
+      : { items: options.shortGeneric ? items.slice(0, 2) : items };
+  const locationMock = { origin, pathname: options.raceFromHome ? "/" : "/stories/highlights/999/" };
+  const payloadText = options.ndjson ? JSON.stringify(payload) + "\n{}" : JSON.stringify(payload);
+  const scripts = options.anchoredEmptyScript
+    ? [{ textContent: JSON.stringify({ highlight: { id: "999", nested: { items } } }) }]
+    : [];
+  const window: { top?: object; fetch: typeof fetch; __instaRushStoryVideo?: (v: object, o: boolean, a?: boolean) => StorySource | null } =
+    {} as typeof window;
+  window.top = window;
+  Object.assign(window, { addEventListener() {}, requestAnimationFrame: () => 1 } as Partial<typeof window>);
+  const encoder = new TextEncoder();
+  const makeResponse = () => {
+    let sent = false;
+    const reader = {
+      read: async () => {
+        if (sent) return { done: true, value: undefined };
+        sent = true;
+        if (options.raceFromHome) locationMock.pathname = "/stories/highlights/999/";
+        return { done: false, value: encoder.encode(payloadText) };
+      },
+      cancel: async () => {},
+    };
+    const body = { getReader: () => reader };
+    return {
+      ok: true, status: 200, url: "https://www.instagram.com/api/graphql",
+      headers: { get: () => null }, body, clone: () => ({ body }),
+    } as unknown as Response;
+  };
+  window.fetch = (async () => makeResponse()) as typeof fetch;
+  runInNewContext(bootstrap, {
+    window,
+    location: locationMock,
+    document: {
+      querySelectorAll: (selector: string) =>
+        selector === 'script[type="application/json"]' ? scripts : [],
+    },
+    MutationObserver: class { observe() {} },
+    XMLHttpRequest: class { send() {} },
+    TextDecoder,
+    TextEncoder,
+    URL,
+  });
+  assert.ok(window.__instaRushStoryVideo);
+  await window.fetch("https://www.instagram.com/api/graphql");
+  await new Promise((r) => setTimeout(r, 30));
+  return window.__instaRushStoryVideo(
+    {
+      parentElement: wrapper,
+      closest: () => null,
+      poster: "",
+      getBoundingClientRect: () => ({ top: 0, left: 29, width: 378, height: 672, right: 407, bottom: 672 }),
+    },
+    true,
+    false,
+  );
+}
+
+test("a network-only generic list resolves by segment count but not when ambiguous", async () => {
+  assert.equal((await resolveHighlightGeneric())?.url, secondVideo);
+  assert.equal(await resolveHighlightGeneric({ ambiguous: true }), null);
+  assert.equal(await resolveHighlightGeneric({ overflow: true }), null);
+  assert.equal((await resolveHighlightGeneric({ ndjson: true }))?.url, secondVideo);
+  // A short generic list is never treated as a collection prefix.
+  assert.equal(await resolveHighlightGeneric({ shortGeneric: true }), null);
+  // A response started outside the highlight must not be reattributed to it.
+  assert.equal(await resolveHighlightGeneric({ raceFromHome: true }), null);
+});
+
+test("an empty anchored collection does not block the generic network list", async () => {
+  assert.equal((await resolveHighlightGeneric({ anchoredEmptyScript: true }))?.url, secondVideo);
+});
+
+test("highlight metadata prefetched before navigation still works when it identifies the collection", async () => {
+  assert.equal((await resolveHighlightGeneric({ raceFromHome: true, prefixedCollection: "highlight:999" }))?.url,
+    secondVideo);
+  assert.equal((await resolveHighlightGeneric({ raceFromHome: true, keyedCollection: true }))?.url, secondVideo);
+  assert.equal(await resolveHighlightGeneric({ prefixedCollection: "highlight:888" }), null);
+  assert.equal(await resolveHighlightGeneric({ marked: [1] }), null);
+});
+
+test("a conflicting poster vetoes the active highlight item", () => {
+  assert.equal(resolveHighlight({ poster: itemPoster })?.url, secondVideo);
+  assert.equal(resolveHighlight({ poster: `${cdn}/other.jpg` }), null);
+});
+
+test("Detectar archivo still selects the visible highlight photo", () => {
+  const bounds = { left: 0, top: 0, right: 360, bottom: 640 };
+  const image = {
+    tagName: "IMG",
+    currentSrc: itemPoster,
+    getBoundingClientRect: () => bounds,
+    closest: () => null,
+    naturalWidth: 360,
+    naturalHeight: 640,
+  };
+  const hiddenVideo = makePlayer({ ...bounds, top: 800, bottom: 1440 });
+  const scope = { querySelectorAll: () => [image, hiddenVideo] };
+  const result = detectInPage("/stories/highlights/999/", scope, () => [image], [], false, true);
+  assert.equal(result.status, "ready");
+  assert.equal(result.kind, "image");
+  assert.equal(result.url, itemPoster);
+  assert.equal(result.diagnostics.selectedKind, "image");
+});
+
+test("Detectar archivo resolves separate tracks when a highlight player exposes a DASH URL", () => {
+  const audioUrl = `${cdn}/audio.mp4`;
+  const track = (url: string, mime: string, codec: string) => ({
+    getAttribute: (name: string) => ({ mimeType: mime, codecs: codec })[name as "mimeType" | "codecs"] ?? null,
+    children: [{ localName: "BaseURL", textContent: url }],
+  });
+  const tracks = [track(firstVideo, "video/mp4", "avc1"), track(audioUrl, "audio/mp4", "mp4a")];
+  const parseManifest = () => ({
+    documentElement: {
+      localName: "MPD",
+      getAttribute: () => null,
+      querySelector: () => null,
+      querySelectorAll: (selector: string) =>
+        selector === "Period" ? [{}] : selector === "AdaptationSet > Representation" ? tracks : [],
+    },
+  });
+  const bounds = { left: 29, top: 0, right: 407, bottom: 672, width: 378, height: 672 };
+  const player = {
+    ...makePlayer(bounds),
+    currentSrc: `${cdn}/stream.mpd`,
+    parentElement: { ...makeHighlightProgress([0]), getBoundingClientRect: () => bounds },
+  };
+  const scope = { querySelectorAll: () => [player] };
+  const entries = [{ id: "highlight:999", items: [{ pk: "301", dash_info: { video_dash_manifest: "<MPD/>" } }] }];
+  const result = detectInPage("/stories/highlights/999/", scope, () => [player], entries, false, true, parseManifest);
+  assert.equal(result.status, "ready");
+  assert.equal(result.kind, "video");
+  assert.equal(result.url, firstVideo);
+  assert.equal(result.audioUrl, audioUrl);
+  assert.equal(result.diagnostics.highlight.lookup, "position");
+});
 
 test("the detector uses the reel permalink only with one player and no visible dialog", () => {
   for (const pathname of ["/reel/AbC123/", "/some.user/reel/AbC123/"]) {

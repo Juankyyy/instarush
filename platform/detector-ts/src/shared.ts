@@ -87,3 +87,10 @@ export interface StorySource {
   audioUrl?: string;
   unsupported?: boolean;
 }
+
+export interface HighlightDiagnostics {
+  lookup?: "id" | "poster" | "position" | "player-ambiguous" | "collection-missing" |
+    "progress-missing" | "position-unclear" | "list-mismatch" | "video-metadata-missing" | "identity-conflict";
+  segments?: number;
+  index?: number;
+}
