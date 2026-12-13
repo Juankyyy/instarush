@@ -56,9 +56,9 @@ android {
         applicationId = "com.instarush.android"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        // versionCode formula: major * 1,000,000 + minor * 1,000 + patch (0.2.5 -> 2005, above v0.2.1's 2001).
-        versionCode = 2005
-        versionName = "0.2.5"
+        // versionCode formula: major * 1,000,000 + minor * 1,000 + patch (0.2.6 -> 2006, above v0.2.5's 2005).
+        versionCode = 2006
+        versionName = "0.2.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
