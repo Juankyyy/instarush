@@ -4,16 +4,19 @@ import { mp4Tracks } from "./manifest.ts";
 /**
  * Passive registry for video metadata already loaded by the page. It observes
  * same-origin responses and existing JSON scripts. It makes no extra requests,
- * bounds each response to 3 MiB, and keeps at most 64 entries with HTTPS CDN URLs.
+ * bounds each response to 3 MiB, and keeps at most 64 video entries and 64 carousel lists.
  */
 
 const LIMIT_BYTES = 3 * 1024 * 1024;
 const MAX_ENTRIES = 64;
 const REGISTRY_KEY = "__instaRushStoryVideo";
 const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
-const REEL_PERMALINK = /^\/(?:[A-Za-z0-9_.]{1,30}\/)?reel\/([A-Za-z0-9_-]{1,64})\/?$/;
+const POST_PERMALINK = /^\/(?!stories\/)(?:[A-Za-z0-9_.]{1,30}\/)?(p|reel)\/([A-Za-z0-9_-]{1,64})\/?$/;
+const FEED_ARTICLE = "article, [role=article]";
+const MAX_CAROUSEL_ITEMS = 20;
 
 const entries = new Map<string, StoryEntry>();
+const feedCarousels = new Map<string, { id: string; items: string[] } | null>();
 const scriptsRead = new WeakSet<object>();
 
 type JsonObject = Record<string, unknown>;
@@ -24,7 +27,14 @@ function asObject(value: unknown): JsonObject | null {
     : null;
 }
 
-function reelCode(item: JsonObject, previous: string | null | undefined): string | null | undefined {
+function matchingShortcode(item: JsonObject, previous?: string): string | null | undefined {
+  const codes = [previous, item["code"], item["shortcode"]].filter(
+    (value): value is string => typeof value === "string" && SHORTCODE.test(value),
+  );
+  return codes.every((code) => code === codes[0]) ? codes[0] : null;
+}
+
+function metadataShortcode(item: JsonObject, previous: string | null | undefined): string | null | undefined {
   if (
     previous === null || item["media_type"] === 8 || item["media_type"] === "8" ||
     Array.isArray(item["carousel_media"]) || item["__typename"] === "GraphSidecar" ||
@@ -32,21 +42,45 @@ function reelCode(item: JsonObject, previous: string | null | undefined): string
   ) {
     return null;
   }
-  const codes = [previous, item["code"], item["shortcode"]].filter(
-    (value): value is string => typeof value === "string" && SHORTCODE.test(value),
-  );
-  return codes.every((code) => code === codes[0]) ? codes[0] : null;
+  return matchingShortcode(item, previous);
+}
+
+function itemId(item: JsonObject): string | null {
+  return mediaId(item["pk"]) ?? mediaId(item["id"]) ?? mediaId(item["media_id"]);
+}
+
+function rememberCarousel(item: JsonObject, id: string): void {
+  const slides = item["carousel_media"];
+  if (!Array.isArray(slides) || slides.length < 2 || slides.length > MAX_CAROUSEL_ITEMS) return;
+  const shortcode = matchingShortcode(item);
+  if (!shortcode) return;
+  const items: string[] = [];
+  for (const slide of slides) {
+    const child = asObject(slide);
+    const childId = child && itemId(child);
+    if (!childId || childId === id || items.includes(childId)) return;
+    items.push(childId);
+  }
+  const previous = feedCarousels.get(shortcode);
+  const inconsistent = previous === null || (previous !== undefined &&
+    (previous.id !== id || previous.items.length !== items.length ||
+      previous.items.some((childId, index) => childId !== items[index])));
+  feedCarousels.delete(shortcode);
+  feedCarousels.set(shortcode, inconsistent ? null : { id, items });
+  if (feedCarousels.size > MAX_ENTRIES) {
+    const oldest = feedCarousels.keys().next().value;
+    if (oldest !== undefined) feedCarousels.delete(oldest);
+  }
 }
 
 function register(item: JsonObject): void {
-  const id = mediaId(item["pk"]) ?? mediaId(item["id"]) ?? mediaId(item["media_id"]);
+  const id = itemId(item);
+  if (!id) return;
+  if (Array.isArray(item["carousel_media"])) rememberCarousel(item, id);
   const dashInfo = asObject(item["dash_info"]);
   const manifestRaw =
     item["video_dash_manifest"] ?? item["dash_manifest"] ?? dashInfo?.["video_dash_manifest"];
-  if (
-    !id ||
-    !(Array.isArray(item["video_versions"]) || item["video_url"] || typeof manifestRaw === "string")
-  ) {
+  if (!(Array.isArray(item["video_versions"]) || item["video_url"] || typeof manifestRaw === "string")) {
     return;
   }
 
@@ -79,7 +113,7 @@ function register(item: JsonObject): void {
       (typeof manifestRaw === "string" && manifestRaw.length < 262144 ? manifestRaw : undefined) ??
       previous?.manifest,
     posters: posters.length ? posters : (previous?.posters ?? []),
-    shortcode: reelCode(item, previous?.shortcode),
+    shortcode: metadataShortcode(item, previous?.shortcode),
   };
   if (!entry.progressive && !entry.manifest) return;
   entries.delete(id);
@@ -167,14 +201,69 @@ async function scanResponse(response: Response): Promise<void> {
   }
 }
 
-function reelEntryByPermalink(poster: string | undefined): StoryEntry | null {
-  const shortcode = location.pathname.match(REEL_PERMALINK)?.[1];
-  if (!shortcode) return null;
+function entryByShortcode(shortcode: string, poster: string | undefined): StoryEntry | null {
   const matches = Array.from(entries.values()).filter((entry) => entry.shortcode === shortcode);
   const entry = matches[0];
   if (matches.length !== 1 || (poster && entry.posters.length && !entry.posters.includes(poster))) {
     return null;
   }
+  return entry;
+}
+
+function feedPostShortcode(post: Element): string | undefined {
+  // The timestamp belongs to this publication, unlike links in its caption.
+  let shortcode: string | undefined;
+  for (const timestamp of post.querySelectorAll("a[href] time")) {
+    const anchor = timestamp.closest<HTMLAnchorElement>("a[href]");
+    if (!anchor || timestamp.closest(FEED_ARTICLE) !== post || anchor.closest(FEED_ARTICLE) !== post) continue;
+    let url: URL;
+    try {
+      url = new URL(anchor.href, location.href);
+    } catch {
+      continue;
+    }
+    if (url.origin !== location.origin || url.username || url.password) continue;
+    const code = url.pathname.match(POST_PERMALINK)?.[2];
+    if (!code) continue;
+    if (shortcode && shortcode !== code) return undefined;
+    shortcode = code;
+  }
+  return shortcode;
+}
+
+function carouselSlideIndex(post: Element, video: HTMLVideoElement, count: number): number {
+  const slide = video.closest("li");
+  const list = slide?.parentElement;
+  if (!slide || !list || list.tagName !== "UL" || list.closest(FEED_ARTICLE) !== post) return -1;
+  const slides = Array.from(list.children);
+  if (slides.length !== count || !slides.every((item) => item.tagName === "LI")) return -1;
+
+  const markers = Array.from(post.querySelectorAll('button[aria-current="step"]')).filter(
+    (marker) => marker.closest(FEED_ARTICLE) === post,
+  );
+  if (markers.length !== 1) return -1;
+  const buttons = Array.from(markers[0].parentElement?.children ?? []);
+  if (buttons.length !== count || !buttons.every((button) => button.matches("button[aria-label]"))) return -1;
+
+  // Do not trust either source by itself while Instagram is switching slides.
+  const index = slides.indexOf(slide);
+  return index === buttons.indexOf(markers[0]) ? index : -1;
+}
+
+function feedEntry(video: HTMLVideoElement, poster: string | undefined): StoryEntry | null {
+  if (video.closest('[role="dialog"], dialog[open]')) return null;
+  const post = video.closest(FEED_ARTICLE);
+  const shortcode = post && feedPostShortcode(post);
+  if (!post || !shortcode) return null;
+
+  const carousel = feedCarousels.get(shortcode);
+  if (carousel === undefined) {
+    return post.querySelectorAll("video").length === 1 ? entryByShortcode(shortcode, poster) : null;
+  }
+  if (!carousel || Array.from(entries.values()).some((entry) => entry.shortcode === shortcode)) return null;
+  const index = carouselSlideIndex(post, video, carousel.items.length);
+  const entry = index < 0 ? undefined : entries.get(carousel.items[index]);
+  if (!entry || (poster && entry.posters.length && !entry.posters.includes(poster))) return null;
   return entry;
 }
 
@@ -205,7 +294,10 @@ function activeEntry(
   }
   // El ID de highlights identifica la colección, no la story que suena ahora.
   if (routeId && onlyVisibleVideo) return entries.get(routeId) ?? null;
-  return allowReelPermalink && !inStory ? reelEntryByPermalink(poster) : null;
+  if (location.pathname === "/") return feedEntry(video, poster);
+  if (!allowReelPermalink || inStory) return null;
+  const permalink = location.pathname.match(POST_PERMALINK);
+  return permalink?.[1] === "reel" ? entryByShortcode(permalink[2], poster) : null;
 }
 
 function resolve(

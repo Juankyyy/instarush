@@ -63,7 +63,10 @@ Besides direct files, InstaRush can save a video when it identifies the
 player's MP4 in the data Instagram uses to play it
 (progressive MP4, or separate video/audio tracks joined without
 re-encoding). Opening a reel by its individual link also lets InstaRush
-match it against the reel code in those data. If the player exposes no compatible file, the app tells you.
+match it against the reel code in those data. In the home feed, InstaRush
+can identify a post by the link on its timestamp and use the active
+carousel position to match the selected video. If the player exposes
+no compatible file, the app tells you.
 Only save content you own or have permission to save.
 
 **Cuenta → Borrar sesión local** clears the InstaRush session. On older
