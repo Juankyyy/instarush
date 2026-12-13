@@ -66,7 +66,9 @@ re-encoding). Opening a reel by its individual link also lets InstaRush
 match it against the reel code in those data. In the home feed, InstaRush
 can identify a post by the link on its timestamp and use the active
 carousel position to match the selected video. It can also match carousel
-videos when you open the post from a profile. In highlights, InstaRush
+videos when you open the post from a profile. When you open a story from
+the home feed, InstaRush can match the active item before Instagram adds
+its ID to the address. In highlights, InstaRush
 can match a video against the collection and the active item, including
 a highlight with a single item. If the player exposes no compatible
 file, the app tells you.

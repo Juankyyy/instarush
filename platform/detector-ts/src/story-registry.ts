@@ -13,17 +13,19 @@ const REGISTRY_KEY = "__instaRushStoryVideo";
 const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
 const POST_PERMALINK = /^\/(?!stories\/)(?:[A-Za-z0-9_.]{1,30}\/)?(p|reel)\/([A-Za-z0-9_-]{1,64})\/?$/;
 const FEED_ARTICLE = "article, [role=article]";
+const STORY_ROUTE = /^\/stories\/(?!highlights(?:\/|$))([\w.]{1,30})(?:\/(\d+))?\/?$/;
 const HIGHLIGHT_ROUTE = /^\/stories\/highlights\/(\d+)\/?$/;
 const MAX_CAROUSEL_ITEMS = 20;
-const MAX_HIGHLIGHT_ITEMS = 64;
+const MAX_STORY_ITEMS = 64;
 
 const entries = new Map<string, StoryEntry>();
 const carousels = new Map<string, { id: string; items: string[] } | null>();
+const storyLists = new Map<string, string[][] | null>();
 // Candidate item orders per highlight collection: anchored to the collection
 // object (id match) or, only from observed network responses, any media list.
 const highlightLists = new Map<string, string[][] | null>();
 const highlightGeneric = new Map<string, string[][]>();
-const MAX_HIGHLIGHT_LISTS = 4;
+const MAX_COLLECTION_LISTS = 4;
 const scriptsRead = new WeakSet<object>();
 
 type JsonObject = Record<string, unknown>;
@@ -145,8 +147,8 @@ function explicitHighlightId(value: unknown): string | undefined {
   return typeof value === "string" ? /^highlight:(\d{1,30})$/.exec(value)?.[1] : undefined;
 }
 
-function highlightItemIds(value: unknown, minimum: number, requireVideo: boolean): string[] | null {
-  if (!Array.isArray(value) || value.length < minimum || value.length > MAX_HIGHLIGHT_ITEMS) return null;
+function storyItemIds(value: unknown, minimum: number, requireVideo: boolean): string[] | null {
+  if (!Array.isArray(value) || value.length < minimum || value.length > MAX_STORY_ITEMS) return null;
   const ids = new Set<string>();
   let hasVideo = false;
   for (const raw of value) {
@@ -160,16 +162,23 @@ function highlightItemIds(value: unknown, minimum: number, requireVideo: boolean
   return hasVideo || !requireVideo ? [...ids] : null;
 }
 
+function rememberStoryList(reel: JsonObject): void {
+  const username = asObject(reel["user"])?.["username"];
+  if (typeof username !== "string" || !/^[\w.]{1,30}$/.test(username)) return;
+  const ids = storyItemIds(reel["items"], 1, false);
+  if (ids) addCollectionCandidates(storyLists, username.toLowerCase(), [ids]);
+}
+
 function rememberHighlightList(collection: JsonObject, collectionId: string): void {
   const qualified: string[][] = [];
   for (const [key, value] of Object.entries(collection)) {
-    const ids = highlightItemIds(value, key === "items" ? 1 : 2, key !== "items");
+    const ids = storyItemIds(value, key === "items" ? 1 : 2, key !== "items");
     if (ids && !ids.includes(collectionId)) qualified.push(ids);
   }
-  if (qualified.length > 0) addHighlightCandidates(highlightLists, collectionId, qualified);
+  if (qualified.length > 0) addCollectionCandidates(highlightLists, collectionId, qualified);
 }
 
-function addHighlightCandidates(
+function addCollectionCandidates(
   storeMap: Map<string, string[][] | null>,
   collectionId: string,
   lists: string[][],
@@ -183,7 +192,7 @@ function addHighlightCandidates(
     }
   }
   storeMap.delete(collectionId);
-  if (merged.length > MAX_HIGHLIGHT_LISTS) {
+  if (merged.length > MAX_COLLECTION_LISTS) {
     // Overflow permanently blocks this collection: a fresh pool could
     // silently promote an unrelated list of the same length.
     storeMap.set(collectionId, null);
@@ -215,8 +224,8 @@ function scan(root: unknown, fromNetwork = false, collectionId?: string | null):
     let genericChildren = generic;
     if (Array.isArray(node)) {
       if (generic && effectiveId) {
-        const ids = highlightItemIds(node, 2, true);
-        if (ids && !ids.includes(effectiveId)) addHighlightCandidates(highlightGeneric, effectiveId, [ids]);
+        const ids = storyItemIds(node, 2, true);
+        if (ids && !ids.includes(effectiveId)) addCollectionCandidates(highlightGeneric, effectiveId, [ids]);
       }
     } else {
       const item = node as JsonObject;
@@ -228,6 +237,7 @@ function scan(root: unknown, fromNetwork = false, collectionId?: string | null):
         rememberHighlightList(item, effectiveId);
       }
       register(item);
+      if (item["reel_type"] === "user_reel") rememberStoryList(item);
       // A response can identify the highlight by its reel key even when it
       // was prefetched before Instagram updated the current route.
       for (const [key, value] of Object.entries(asObject(item["reels"]) ?? {})) {
@@ -412,7 +422,7 @@ function segmentRowsIn(root: Element, media: DOMRect, examined: Set<Element>, al
     if (examined.has(parent)) continue;
     examined.add(parent);
     const kids = Array.from(parent.children);
-    if (kids.length < (allowSingle ? 1 : 2) || kids.length > MAX_HIGHLIGHT_ITEMS) continue;
+    if (kids.length < (allowSingle ? 1 : 2) || kids.length > MAX_STORY_ITEMS) continue;
     const rects = kids.map((kid) => kid.getBoundingClientRect());
     const first = rects[0];
     const isSegmentRow = rects.every((r) =>
@@ -550,14 +560,26 @@ function highlightEntry(
   return entry;
 }
 
+function ownerStoryEntry(video: HTMLVideoElement, owner: string, poster: string | undefined): StoryEntry | null {
+  const pool = storyLists.get(owner.toLowerCase());
+  if (!pool || video.ended) return null;
+  const segment = activeSegmentInfo(video, pool.some((list) => list.length === 1));
+  if (!segment || segment.index < 0) return null;
+  const choices = pool.filter((list) => list.length === segment.count);
+  if (choices.length !== 1) return null;
+  const entry = entries.get(choices[0][segment.index]);
+  if (!entry || (poster && entry.posters.length && !entry.posters.includes(poster))) return null;
+  return entry;
+}
+
 function activeEntry(
   video: HTMLVideoElement,
   onlyVisibleVideo: boolean,
   allowReelPermalink: boolean,
   diagnostics?: HighlightDiagnostics,
 ): StoryEntry | null {
-  const route = location.pathname.match(/^\/stories\/(?!highlights\/)[\w.]+\/(\d+)\/?$/);
-  const routeId = route?.[1];
+  const route = location.pathname.match(STORY_ROUTE);
+  const routeId = route?.[2];
   const inStory = location.pathname.startsWith("/stories/");
   const collectionId = currentHighlightId();
   const target = video.closest(inStory ? "[data-media-id], [data-story-id]" : "[data-media-id]");
@@ -590,7 +612,9 @@ function activeEntry(
     if (routeEntry && routeEntry.posters.length) return null;
   }
   if (collectionId) return highlightEntry(video, collectionId, playerId, poster, onlyVisibleVideo, diagnostics);
-  if (routeId && onlyVisibleVideo) return entries.get(routeId) ?? null;
+  if (route && onlyVisibleVideo) {
+    return routeId ? entries.get(routeId) ?? null : ownerStoryEntry(video, route[1], poster);
+  }
   if (location.pathname === "/") return postEntry(video, poster);
   if (inStory) return null;
   const permalink = location.pathname.match(POST_PERMALINK);

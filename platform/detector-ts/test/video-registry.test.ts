@@ -198,6 +198,7 @@ function makeHighlightProgress(
         children: [firstElementChild],
         childElementCount: 1,
         firstElementChild,
+        overflowX: "hidden",
         getBoundingClientRect: () => rect(width),
         matches: () => marked.includes(index),
         querySelector: () => null,
@@ -209,6 +210,82 @@ function makeHighlightProgress(
   const elements = [...makeRow(), ...(extraRow ? makeRow() : [])];
   return { parentElement: null, querySelectorAll: (selector: string) => selector === "*" ? elements : [] };
 }
+
+function detectInitialStory({
+  owner = "story.owner",
+  fills = [0, 0, 0],
+  active = 1,
+  conflictingLists = false,
+  wrongType = false,
+}: {
+  owner?: string;
+  fills?: number[];
+  active?: number;
+  conflictingLists?: boolean;
+  wrongType?: boolean;
+} = {}) {
+  const bounds = { top: 0, left: 29, width: 378, height: 672, right: 407, bottom: 672 };
+  const player = {
+    ...makePlayer(bounds),
+    parentElement: {
+      ...makeHighlightProgress(fills, [], false, { [active]: -40 }),
+      getBoundingClientRect: () => bounds,
+    },
+  };
+  const items = [{ pk: "301", video_url: firstVideo }, { pk: "302", video_url: secondVideo }, { pk: "303" }];
+  const reel = { reel_type: wrongType ? "highlight_reel" : "user_reel", user: { username: owner }, items };
+  const reels = conflictingLists ? [reel, { ...reel, items: [...items].reverse() }] : [reel];
+  const location = new URL(origin);
+  const context = {
+    window: { get top() { return this; }, addEventListener() {}, requestAnimationFrame: () => 1 },
+    location,
+    document: {
+      documentElement: { clientWidth: 436, clientHeight: 720 },
+      body: { querySelectorAll: () => [player] },
+      querySelectorAll: () => [],
+      elementsFromPoint: () => [player],
+    },
+    getComputedStyle: (element: { overflowX?: string }) => ({
+      visibility: "visible", display: "block", opacity: "1", overflowX: element.overflowX ?? "visible",
+      overflowY: "visible",
+    }),
+    MutationObserver: class { observe() {} },
+    XMLHttpRequest: class {
+      status = 200;
+      responseURL = `${origin}/api/graphql`;
+      responseType = "json";
+      response = { data: { xdt_api__v1__feed__reels_media: { reels_media: reels } } };
+      onLoad?: () => void;
+      addEventListener(_type: string, listener: () => void) { this.onLoad = listener; }
+      send() { this.onLoad?.(); }
+    },
+    URL,
+  };
+  runInNewContext(`${bootstrap}\nnew XMLHttpRequest().send();`, context);
+  location.pathname = "/stories/Story.Owner/";
+  return runInNewContext(`${detector}\nwindow.__instaRushDetect("test");`, context);
+}
+
+test("Detectar archivo resolves the active story on first open before the URL contains its item ID", () => {
+  const payload = detectInitialStory();
+  assert.equal(payload.status, "ready");
+  assert.equal(payload.kind, "video");
+  assert.equal(payload.url, secondVideo);
+  assert.equal(detectInitialStory({ active: 0 }).url, firstVideo);
+});
+
+test("a story URL without an item ID requires a matching owner, segment and unambiguous list", () => {
+  for (const options of [
+    { owner: "another.owner" },
+    { wrongType: true },
+    { active: 2 }, // The matching slot contains a photo.
+    { fills: [0, 0] },
+    { active: -1 },
+    { conflictingLists: true },
+  ]) {
+    assert.equal(detectInitialStory(options).status, "stream", JSON.stringify(options));
+  }
+});
 
 function resolveHighlight(options: {
   fills?: number[];
