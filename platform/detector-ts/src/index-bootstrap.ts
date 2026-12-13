@@ -1,8 +1,6 @@
 import { installStoryRegistry } from "./story-registry.ts";
+import { installStoryViewportFix } from "./story-viewport.ts";
 
-/**
- * Bootstrap mínimo de document-start: solo instala el registro pasivo de
- * stories. No recorre el DOM ni bloquea la carga; el escaneo DOM completo
- * ocurre bajo demanda con el script del detector.
- */
+// Full media detection still runs only on demand.
 installStoryRegistry();
+installStoryViewportFix();

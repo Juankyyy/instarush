@@ -234,6 +234,8 @@ class BrowserController(
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 if (clearing || destroyed || !InstagramUrlPolicy.canNavigate(url)) return
+                val inStory = isStoryViewportPage(url)
+                if (inStory || isStoryViewportPage(_snapshot.value.url)) refreshStoryViewport(view, inStory)
                 _snapshot.update { it.copy(url = url, canGoBack = view.canGoBack()) }
                 if (!_snapshot.value.isLoading && !isReload) {
                     updatePageStatus(url)
@@ -262,6 +264,7 @@ class BrowserController(
                     _snapshot.update { it.copy(url = url) }
                 }
                 if (!pageFailed) updatePageStatus(url)
+                if (!documentStartSupported && isStoryViewportPage(url)) refreshStoryViewport(view, inStory = true)
             }
 
             override fun onReceivedHttpError(
@@ -332,6 +335,24 @@ class BrowserController(
                 return false
             }
         }
+    }
+
+    private fun isStoryViewportPage(url: String?): Boolean {
+        val uri = InstagramUrlPolicy.httpsUri(url) ?: return false
+        val path = uri.rawPath ?: return false
+        return InstagramUrlPolicy.isInstagramHost(uri.host) &&
+            path.startsWith("/stories/") &&
+            InstagramUrlPolicy.isContentPath(path)
+    }
+
+    private fun refreshStoryViewport(view: WebView, inStory: Boolean) {
+        val update = "if (window.__instaRushUpdateStoryViewport) window.__instaRushUpdateStoryViewport();"
+        val script = if (inStory && !documentStartSupported && bootstrapScript.isNotBlank()) {
+            "if (!window.__instaRushUpdateStoryViewport) {\n$bootstrapScript\n} else { $update }"
+        } else {
+            update
+        }
+        view.evaluateJavascript(script, null)
     }
 
     private fun allowedPage(url: String?): Boolean =

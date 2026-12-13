@@ -56,6 +56,9 @@ it on an Android 10+ device.
 4. Tap **Detectar archivo** and confirm with **Guardar**. **Ver archivo**
    opens the last saved file.
 
+InstaRush corrects the story viewer's height when an embedded WebView
+collapses it and clips the close button and the top of the story.
+
 Besides direct files, InstaRush can save a story or highlight when it
 identifies the player's MP4 in the data Instagram uses to play it
 (progressive MP4, or separate video/audio tracks joined without

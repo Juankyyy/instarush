@@ -44,6 +44,7 @@ JDK 21 con bytecode JVM 17.
 - Sin Room, Retrofit, Navigation Compose, Coil ni WorkManager en el primer corte.
 - Detector TypeScript compilado con esbuild a assets; el bundle generado se versiona y se regenera con `npm run build` en `platform/detector-ts`.
 - Vista ordenador: el botón **Ordenador**/**Móvil** de la barra superior alterna el user-agent de escritorio (conserva la versión de Chrome instalada, sin tokens Android/`wv`/`Mobile`) junto con viewport ancho/overview en el WebView, recarga la página actual y se reaplica tras rotación. No cambia la política de navegación/cookies ni el detector. Vuelve a móvil al borrar la sesión local. Pensada para cuando el flujo móvil de login de Instagram no carga en el WebView. Los eventos `nav.*` de depuración (solo en builds debug) registran esquema+host+categoría inicial de la ruta, nunca el path completo, la query ni credenciales.
+- Visor de stories y destacadas: si WebView calcula a cero el alto del contenedor fijo de Instagram (`100dvh`) y deja el contenido centrado fuera de la pantalla, el bootstrap le aplica el `innerHeight` de la WebView. Solo corrige ese patrón de colapso; reajusta al redimensionar, y al salir del visor retira su propio cambio de altura. El ajuste no desplaza la página ni modifica el zoom o el foco.
 
 ## Release hardening (Step 7, medido en el AVD `sleepy3`, API 36)
 
