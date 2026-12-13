@@ -18,7 +18,7 @@ key.properties
 .kotlin/
 
 # Local debug APKs saved for device testing
-/artifacts/debug/
+/artifacts/
 
 # detector-ts (node)
 platform/detector-ts/node_modules/
