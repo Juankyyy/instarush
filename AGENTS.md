@@ -83,19 +83,6 @@ Detalles:
   para ejecutarlos) necesitan emulador o dispositivo; no forman parte de
   la verificación rápida anterior.
 
-## Shell en Windows (OpenChamber)
-
-- **Sin ventana de consola visible.** Antes de cualquier build/test pesado,
-  usa la cola `heavy.cjs` del harness siempre oculta: nunca invoques
-  directamente el ejecutable de OpenChamber Server con `heavy.cjs wait|claim`
-  desde la shell visible, porque abre una ventana cmd/PowerShell en el
-  monitor principal. Lanza tanto la espera (`wait`) como la ejecución
-  (`claim`) dentro de un proceso hijo oculto
-  (`Start-Process pwsh -WindowStyle Hidden ...` o equivalente), con
-  `ELECTRON_RUN_AS_NODE=1` definido en ese proceso hijo, y recoge el
-  ticket/salida desde ahí. Si la cola oculta complica una tarea puntual,
-  avisa y pregunta antes de lanzarla visible; no la lances visible por defecto.
-
 ## Architecture
 
 Target structure:
