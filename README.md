@@ -16,18 +16,13 @@ Android 10 or later.
 
 </div>
 
-<!-- TODO(screenshot): capture the app (emulator or device), save it as
-     assets/screenshot.png and add it below the header, tuick-tack style:
-     ![InstaRush saving the file currently visible in the integrated
-     Instagram browser](assets/screenshot.png) -->
-
 ## Download
 
-There is no GitHub release yet. The first release of this rewrite will be
-v0.2.0 (its `versionName`/`versionCode` are set by the release bump on
-`main`), succeeding the external v0.2.0 snapshot. To use it today, build
-the debug APK from source (see [Development](#development)) and sideload
-it on an Android 10+ device.
+Download the latest release from [GitHub Releases](https://github.com/Juankyyy/instarush/releases/latest):
+`instarush-vX.Y.Z.apk`, with its matching `.sha256` checksum alongside it.
+Sideload it on an Android 10+ device, or update over a previous installation
+signed with the same key. To build it from source instead, see
+[Development](#development).
 
 ## Features
 
@@ -115,6 +110,7 @@ Regenerate the TypeScript detector (Node.js):
 cd platform\detector-ts
 npm install
 npm run build
+npm run test:ts
 ```
 
 ## Troubleshooting
