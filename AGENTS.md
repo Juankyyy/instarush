@@ -28,15 +28,13 @@ detecta el archivo visible en pantalla y lo guarda en el álbum
   el cutover) y no debe restaurarse salvo petición expresa. Esta es una
   reescritura total en Kotlin con el mismo applicationId
   `com.instarush.android`.
-- Estado actual: no hay ninguna release de GitHub publicada todavía; la
-  reescritura total tiene decidida como primera release la `v0.2.0`
-  (`versionName`/`versionCode` se fijan en el bump sobre `main`). Funciona el navegador de Instagram
+- Release inicial de la reescritura: `v0.2.0`. El número de versión de cada
+  publicación se fija en su commit de bump. Funciona el navegador de Instagram
   integrado con sesión local en el propio WebView. Funciona detectar el
   archivo visible (foto, reel, elemento de carrusel, story activa o
   destacada) y guardarlo en `DCIM/InstaRush` vía MediaStore, incluido el
   MP4 de story/destacada (progresivo, o pistas de vídeo/audio separadas
-  unidas sin recodificar). La primera release pública de la reescritura
-  (cutover de v0.2.0) es el siguiente hito.
+  unidas sin recodificar).
 
 ## Commands
 
@@ -158,42 +156,39 @@ Decisiones no negociables de este proyecto:
 
 Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
 
-1. Todo el trabajo nuevo en la rama `dev`. Hacer push a `dev` **no publica
-   nada**: las releases son manuales. `main` permanece estable y **solo se
-   toca con autorización explícita del usuario**.
+1. Todo el trabajo diario se integra y sube exclusivamente a `dev`.
+   Hacer push a `dev` **no publica nada**: las releases son manuales.
+   `main` se actualiza **solo como parte de una release concreta y
+   autorizada**. No hay merges ni pushes independientes a `main`, tampoco
+   para adelantar documentación o cambios ya probados.
 2. **Paso a paso**: espera a que el usuario pida módulos o cambios
    concretos; no generes la app entera de golpe. Al terminar, indica qué
    debe probar el usuario.
 3. **Aviso previo**: no se hacen commits ni pushes sin avisar antes. Propón
-   el mensaje y espera el OK. «Haz los commits» autoriza commit **y push a
-   `dev`** a la vez, sin lanzar ninguna release: el trabajo nunca se queda
-   solo en local. Nunca autoriza tocar `main`.
-4. **`main` y releases, solo a petición**: el merge o push a `main` se hace
-   únicamente cuando el usuario lo pide, tras verificar el
-   bloque/funcionalidad en su máquina. El agente nunca toca `main` por
-   iniciativa propia, ni siquiera con «Haz los commits». Ese push **no
-   publica nada**. La release se lanza después, solo cuando el usuario lo
-   pide y elige la versión: `minor` (sube la minor), `patch` (sube el
-   parche) o `exact` (`vX.Y.Z` indicada). Antes de ejecutar, el agente
-   confirma el tag calculado y propone el `<Tema>` de las notas. Por
+   el mensaje y espera el OK. «Haz los commits» o «haz commit y push»
+   autoriza commit y `git push --no-follow-tags origin HEAD:refs/heads/dev`,
+   previa comprobación de que la rama activa es `dev`. Nunca autoriza
+   actualizar `main`, crear tags ni lanzar una release.
+4. **La release es la única vía a `main`**: el usuario primero verifica
+   `dev` y solicita una release con `minor` (sube la minor), `patch`
+   (sube el parche) o `exact` (`vX.Y.Z` indicada). Una petición de merge o
+   push a `main` sin release concreta no autoriza actualizar esa rama.
+   Antes de ejecutar, el agente confirma el tag calculado y propone el
+   `<Tema>` de las notas. Por
    defecto **toda release lleva tema**, también los patch; solo se omite
    si el usuario pide explícitamente «sin tema», y entonces el título es
    `vX.Y.Z` y las notas se organizan por cambios, sin sección temática.
    Espera el OK del tag y del tema/notas.
-5. **Versiones y notas**: en este proyecto no hay workflow de CI de
-   releases: el agente fija a mano `versionName`/`versionCode` en
-   `app/build.gradle.kts` en el commit de bump de la release (sobre
-   `main`, tras el OK del punto 4; es el único commit directo autorizado
-   en `main`), crea el tag a mano solo tras ese OK y publica en GitHub
-   con `gh release create`. Antes de crear la release, escribe
+5. **Preparación y publicación**: en este proyecto no hay workflow de
+   CI de releases. Tras el OK del punto 4, prepara el merge, el bump,
+   las notas y el APK firmado según «Integración y publicación».
+   No subas `main` ni el tag hasta completar esas verificaciones.
+   Antes de crear la release, escribe
    `release-notes/vX.Y.Z.md` (carpeta local, en `.gitignore`) con la
    primera línea `<!-- title: vX.Y.Z - The <Tema> Update -->` (o
    `<!-- title: vX.Y.Z -->` sin tema),
-   como borrador curado confirmado con el usuario, y publica título y
-   notas con `gh release create`/`gh release edit` según el comando de
-   la sección Commands, sin tocar los assets. El estilo de las notas curadas sigue el modelo de sleepy3 descrito en «Notas y títulos». La firma usa la credencial
-   externa del proyecto (fuera del repo); si falta, la release se detiene
-   antes de publicar.
+   como borrador curado confirmado con el usuario. El estilo sigue
+   el modelo de sleepy3 descrito en «Notas y títulos».
 6. **Documentación como parte del cambio**: actualiza
    `docs/REWRITE-SPEC.md` si cambia el comportamiento o la
    arquitectura, y `README.md` si el cambio es visible para el usuario.
@@ -208,20 +203,12 @@ Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
 | Petición de release con `bump=patch` sobre el tag semver más alto `vA.B.C` | `vA.B.(C+1)` (sube el parche) | Latest |
 | Petición de release con `bump=exact` y versión `X.Y.Z` indicada | `vX.Y.Z` (la indicada) | Latest |
 
-- No hay releases automáticas: ni los pushes a `dev` ni los pushes a
-  `main` publican nada. La release la ejecuta el agente a mano con `gh`,
-  solo tras la petición, la elección de versión y el OK del punto 4 del
-  Flujo de trabajo.
-- No existen tags todavía: la primera release es `exact v0.2.0` (decisión
-  del propietario: empezar por debajo de 1.0.0; el bump sobre `main` fija
-  `versionName` y `versionCode`); sin un tag previo no se calculan
-  `minor` ni `patch`.
-- La release se ejecuta desde `main`: el tag apunta al commit de bump en
-  `main`. Fuera de ese commit de bump autorizado, nunca se commitea
-  directamente en `main`; los cambios llegan por merge/push de `dev`
-  autorizado.
-- Los tags los crea el agente a mano tras el OK; nunca se crean por un
-  push a `dev` o a `main`.
+- No hay releases automáticas. La release la publica el agente a mano
+  con `gh` solo tras la petición, la elección de versión y el OK del
+  punto 4 del Flujo de trabajo.
+- La primera release de la reescritura fue `v0.2.0`. Para calcular la
+  siguiente, comprueba los tags actuales; sin tag previo, solo se admite
+  `exact`.
 - La siguiente versión sale del tag semver más alto del repositorio
   (`git tag --sort=-v:refname`). `minor` incrementa la minor y pone el
   parche a cero; `patch` incrementa el parche; `exact` publica la
@@ -229,8 +216,8 @@ Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
 - Android: el `versionCode` se fija en el commit de bump como
   `major * 1.000.000 + minor * 1.000 + patch` (asumiendo minor y patch
   menores de 1000), monótono entre versiones. El placeholder actual en
-  `dev` (`3` con `1.0.0`, sin publicar) se sustituye por la fórmula en el
-  primer bump (para la `0.2.0`: `2000`).
+  `dev` (`3` con `1.0.0`) se sustituye por la fórmula en cada bump de
+  release (por ejemplo, para la `0.2.0`: `2000`).
 - Los builds locales siguen usando el valor del archivo de versión del
   proyecto (`app/build.gradle.kts`); no hay override externo de versión.
 - Antes de crear tag o release, comprobar si ya existe un tag/release
@@ -239,6 +226,31 @@ Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
   ya curados.
 - Con `exact`, un tag que ya existe en otro commit o una versión menor o
   igual al último tag hacen parar la release antes del bump y del build.
+
+#### Integración y publicación
+
+1. Tras la autorización de una versión concreta, actualiza las referencias
+   remotas y parte del `origin/main` actual en una rama local temporal.
+   Integra el commit de `origin/dev` verificado por el usuario. Cuando haga
+   falta un merge, usa el mensaje `chore(release): merge dev for vX.Y.Z`;
+   no uses el mensaje automático `Merge branch 'dev'`.
+2. En esa rama prepara el commit `chore(release): bump version to X.Y.Z`,
+   con `versionName` y `versionCode` en `app/build.gradle.kts`. Prepara
+   las notas aprobadas, compila el APK desde ese commit y verifica la firma
+   y el SHA-256. Comprueba también el acceso a GitHub. Si algo falla o falta
+   la firma, detente: `origin/main` y los tags remotos siguen intactos.
+3. Crea el tag `vX.Y.Z` en el commit de bump verificado. Dentro de la
+   misma operación de release, sube ese commit a `origin/main` junto con
+   su tag mediante un push atómico y sin forzar
+   (`git push --atomic --no-follow-tags origin HEAD:refs/heads/main refs/tags/vX.Y.Z`).
+   Publica inmediatamente con `gh release create --verify-tag`, usando el
+   título, las notas y los dos archivos verificados. No dejes el push a
+   `main` como un paso independiente para publicar más adelante.
+4. Verifica en GitHub que la release publicada apunta al tag correcto y
+   contiene los archivos esperados. Si `gh release create` falla después
+   del push, comprueba si la release llegó a crearse y reporta el estado;
+   reanuda sobre el mismo commit, tag y archivos. No vuelvas a integrar
+   `dev`, no muevas el tag y no fuerces un retroceso de `main`.
 
 #### Notas y títulos
 
@@ -335,9 +347,10 @@ Detalle de arquitectura y decisiones en `docs/REWRITE-SPEC.md`.
 
 #### Assets y firma
 
-- El agente compila el APK release firmado desde el commit del tag en
-  `main` y adjunta `instarush-vX.Y.Z.apk` y su `.sha256` a la release
-  de GitHub. El canal de GitHub es sideload del APK; el AAB
+- El agente compila y verifica el APK release firmado desde el commit de
+  bump antes de subirlo a `main`. El tag apunta a ese mismo commit. Adjunta
+  `instarush-vX.Y.Z.apk` y su `.sha256` a la release de GitHub.
+  El canal de GitHub es sideload del APK; el AAB
   (`bundleRelease`, orientado a Play App Signing) no se adjunta salvo
   petición expresa.
 - La credencial de firma (keystore y contraseñas) se guarda fuera del
