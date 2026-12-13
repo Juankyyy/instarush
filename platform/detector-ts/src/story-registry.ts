@@ -18,7 +18,7 @@ const MAX_CAROUSEL_ITEMS = 20;
 const MAX_HIGHLIGHT_ITEMS = 64;
 
 const entries = new Map<string, StoryEntry>();
-const feedCarousels = new Map<string, { id: string; items: string[] } | null>();
+const carousels = new Map<string, { id: string; items: string[] } | null>();
 // Candidate item orders per highlight collection: anchored to the collection
 // object (id match) or, only from observed network responses, any media list.
 const highlightLists = new Map<string, string[][] | null>();
@@ -68,15 +68,15 @@ function rememberCarousel(item: JsonObject, id: string): void {
     if (!childId || childId === id || items.includes(childId)) return;
     items.push(childId);
   }
-  const previous = feedCarousels.get(shortcode);
+  const previous = carousels.get(shortcode);
   const inconsistent = previous === null || (previous !== undefined &&
     (previous.id !== id || previous.items.length !== items.length ||
       previous.items.some((childId, index) => childId !== items[index])));
-  feedCarousels.delete(shortcode);
-  feedCarousels.set(shortcode, inconsistent ? null : { id, items });
-  if (feedCarousels.size > MAX_ENTRIES) {
-    const oldest = feedCarousels.keys().next().value;
-    if (oldest !== undefined) feedCarousels.delete(oldest);
+  carousels.delete(shortcode);
+  carousels.set(shortcode, inconsistent ? null : { id, items });
+  if (carousels.size > MAX_ENTRIES) {
+    const oldest = carousels.keys().next().value;
+    if (oldest !== undefined) carousels.delete(oldest);
   }
 }
 
@@ -318,7 +318,7 @@ function entryByShortcode(shortcode: string, poster: string | undefined): StoryE
   return entry;
 }
 
-function feedPostShortcode(post: Element): string | undefined {
+function timestampShortcode(post: Element): string | undefined {
   // The timestamp belongs to this publication, unlike links in its caption.
   let shortcode: string | undefined;
   for (const timestamp of post.querySelectorAll("a[href] time")) {
@@ -339,7 +339,7 @@ function feedPostShortcode(post: Element): string | undefined {
   return shortcode;
 }
 
-function carouselSlideIndex(post: Element, video: HTMLVideoElement, count: number): number {
+function feedSlideIndex(post: Element, video: HTMLVideoElement, count: number): number {
   const slide = video.closest("li");
   const list = slide?.parentElement;
   if (!slide || !list || list.tagName !== "UL" || list.closest(FEED_ARTICLE) !== post) return -1;
@@ -358,18 +358,46 @@ function carouselSlideIndex(post: Element, video: HTMLVideoElement, count: numbe
   return index === buttons.indexOf(markers[0]) ? index : -1;
 }
 
-function feedEntry(video: HTMLVideoElement, poster: string | undefined): StoryEntry | null {
+function permalinkSlideIndex(post: Element, video: HTMLVideoElement, count: number): number {
+  const indices = new URLSearchParams(location.search).getAll("img_index");
+  const position = indices[0] ?? "1";
+  if (indices.length > 1 || !/^[1-9]\d?$/.test(position)) return -1;
+  const index = Number(position) - 1;
+  if (index >= count) return -1;
+
+  // The mobile post viewer renders only nearby slides plus a spacer. Check
+  // the slide's absolute offset and its alignment instead of its DOM order.
+  const slide = video.closest<HTMLElement>("li");
+  const list = slide?.parentElement;
+  const viewer = list?.closest('[role="presentation"]');
+  if (!slide || list?.tagName !== "UL" || !viewer || viewer.closest(FEED_ARTICLE) !== post ||
+    getComputedStyle(viewer).overflowX === "visible" ||
+    slide.hasAttribute("inert") || slide.querySelectorAll("video").length !== 1) return -1;
+  const translation = /^translateX\((\d+(?:\.\d+)?)px\)$/.exec(slide.style.transform);
+  if (!translation) return -1;
+  const frame = viewer.getBoundingClientRect();
+  const bounds = slide.getBoundingClientRect();
+  const tolerance = 2; // CSS-pixel rounding in subpixel slide widths and offsets.
+  if (frame.width <= 0 || Math.abs(bounds.left - frame.left) > tolerance ||
+    Math.abs(bounds.right - frame.right) > tolerance ||
+    Math.abs(Number(translation[1]) - index * frame.width) > tolerance) return -1;
+  return index;
+}
+
+function postEntry(video: HTMLVideoElement, poster: string | undefined, permalinkCode?: string): StoryEntry | null {
   if (video.closest('[role="dialog"], dialog[open]')) return null;
   const post = video.closest(FEED_ARTICLE);
-  const shortcode = post && feedPostShortcode(post);
-  if (!post || !shortcode) return null;
+  const shortcode = post && timestampShortcode(post);
+  if (!post || !shortcode || (permalinkCode && permalinkCode !== shortcode)) return null;
 
-  const carousel = feedCarousels.get(shortcode);
+  const carousel = carousels.get(shortcode);
   if (carousel === undefined) {
-    return post.querySelectorAll("video").length === 1 ? entryByShortcode(shortcode, poster) : null;
+    return !permalinkCode && post.querySelectorAll("video").length === 1 ? entryByShortcode(shortcode, poster) : null;
   }
   if (!carousel || Array.from(entries.values()).some((entry) => entry.shortcode === shortcode)) return null;
-  const index = carouselSlideIndex(post, video, carousel.items.length);
+  const index = permalinkCode
+    ? permalinkSlideIndex(post, video, carousel.items.length)
+    : feedSlideIndex(post, video, carousel.items.length);
   const entry = index < 0 ? undefined : entries.get(carousel.items[index]);
   if (!entry || (poster && entry.posters.length && !entry.posters.includes(poster))) return null;
   return entry;
@@ -563,10 +591,11 @@ function activeEntry(
   }
   if (collectionId) return highlightEntry(video, collectionId, playerId, poster, onlyVisibleVideo, diagnostics);
   if (routeId && onlyVisibleVideo) return entries.get(routeId) ?? null;
-  if (location.pathname === "/") return feedEntry(video, poster);
-  if (!allowReelPermalink || inStory) return null;
+  if (location.pathname === "/") return postEntry(video, poster);
+  if (inStory) return null;
   const permalink = location.pathname.match(POST_PERMALINK);
-  return permalink?.[1] === "reel" ? entryByShortcode(permalink[2], poster) : null;
+  if (permalink?.[1] === "p") return postEntry(video, poster, permalink[2]);
+  return allowReelPermalink && permalink?.[1] === "reel" ? entryByShortcode(permalink[2], poster) : null;
 }
 
 function resolve(

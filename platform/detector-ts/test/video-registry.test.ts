@@ -136,7 +136,7 @@ function detectInPage(
 ) {
   const context = {
     window: { get top() { return this; }, addEventListener() {}, requestAnimationFrame: () => 1 },
-    location: { origin, pathname, href: origin + pathname },
+    location: new URL(pathname, origin),
     document: {
       documentElement: { clientWidth: 360, clientHeight: 760 },
       body: scope,
@@ -149,13 +149,15 @@ function detectInPage(
       },
       elementsFromPoint,
     },
-    getComputedStyle: () => ({
-      visibility: "visible", display: "block", opacity: "1", overflowX: "visible", overflowY: "visible",
+    getComputedStyle: (element: { overflowX?: string }) => ({
+      visibility: "visible", display: "block", opacity: "1", overflowX: element.overflowX ?? "visible",
+      overflowY: "visible",
     }),
     MutationObserver: class { observe() {} },
     XMLHttpRequest: class { send() {} },
     DOMParser: class { parseFromString = parseManifest },
     URL,
+    URLSearchParams,
   };
   return runInNewContext(`${bootstrap}\n${detector}\nwindow.__instaRushDetect("test", ${includeDiagnostics});`, context);
 }
@@ -642,5 +644,90 @@ test("does not guess a carousel video when the position, indicator, or metadata 
     { conflictingMetadata: true },
   ]) {
     assert.equal(detectFeedCarousel(options).status, "stream", JSON.stringify(options));
+  }
+});
+
+function detectPostCarousel({
+  query = "?img_index=5",
+  slideIndex = 4,
+  shift = 0,
+  timestampCode = "Carousel123",
+  viewerOverflowX = "auto",
+  inDialog = false,
+  conflictingMetadata = false,
+}: {
+  query?: string;
+  slideIndex?: number;
+  shift?: number;
+  timestampCode?: string;
+  viewerOverflowX?: string;
+  inDialog?: boolean;
+  conflictingMetadata?: boolean;
+} = {}) {
+  const width = 359.6875;
+  const frame = { left: 0, right: width, width, top: 100, bottom: 640 };
+  const bounds = { ...frame, left: shift, right: frame.right + shift };
+  const list = {
+    tagName: "UL",
+    // Instagram keeps a spacer and nearby slides rather than all six items.
+    children: Array.from({ length: 3 }, () => ({ tagName: "LI" })),
+    // A mobile viewer opened from the profile may lack data-interactable.
+    closest: (selector: string) => selector === '[role="presentation"]' ? viewer : null,
+  };
+  const viewer = { closest: () => article, getBoundingClientRect: () => frame, overflowX: viewerOverflowX };
+  const player = makePlayer(bounds, (selector) => {
+    if (selector === "li") return slide;
+    if (selector.includes("dialog")) return inDialog ? scope : null;
+    return selector.includes("article") ? article : null;
+  });
+  const slide = {
+    tagName: "LI",
+    parentElement: list,
+    style: { transform: `translateX(${(width * slideIndex).toFixed(3)}px)` },
+    getBoundingClientRect: () => bounds,
+    hasAttribute: () => false,
+    querySelectorAll: () => [player],
+  };
+  list.children[2] = slide;
+  const anchor = { href: `${origin}/some.user/p/${timestampCode}/`, closest: () => article };
+  const article = {
+    querySelectorAll: () => [{ closest: (selector: string) => selector.startsWith("a[") ? anchor : article }],
+  };
+  const scope = { querySelectorAll: () => [player], getBoundingClientRect: () => frame };
+  const items = [
+    videoMetadata("201", firstVideo),
+    { pk: "202" },
+    { pk: "203" },
+    { pk: "204" },
+    videoMetadata("205", secondVideo),
+    { pk: "206" },
+  ];
+  const record = { pk: "200", code: "Carousel123", media_type: 8, carousel_media: items };
+  const entries = conflictingMetadata ? [record, { ...record, carousel_media: [...items].reverse() }] : [record];
+  return detectInPage(`/p/Carousel123/${query}`, scope, () => [player], entries, inDialog);
+}
+
+test("Detectar archivo matches a virtualized carousel video on the post opened from a profile", () => {
+  const payload = detectPostCarousel();
+  assert.equal(payload.status, "ready");
+  assert.equal(payload.url, secondVideo);
+  assert.equal(detectPostCarousel({ query: "", slideIndex: 0 }).url, firstVideo);
+});
+
+test("does not use a post carousel index that contradicts the visible slide or its post", () => {
+  for (const options of [
+    { query: "?img_index=1" },
+    { query: "?img_index=5&img_index=1" },
+    { query: "?img_index=05" },
+    { query: "?img_index=7", slideIndex: 6 },
+    { query: "?img_index=2", slideIndex: 1 }, // The matched item is a photo.
+    { query: "" },
+    { shift: 60 },
+    { viewerOverflowX: "visible" },
+    { timestampCode: "OtherPost" },
+    { inDialog: true },
+    { conflictingMetadata: true },
+  ]) {
+    assert.equal(detectPostCarousel(options).status, "stream", JSON.stringify(options));
   }
 });
