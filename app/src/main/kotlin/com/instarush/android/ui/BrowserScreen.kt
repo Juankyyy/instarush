@@ -405,7 +405,7 @@ private fun ConfirmSaveDialog(
                 }
                 if (candidate.hasSeparateAudio) {
                     Text(
-                        stringResource(R.string.story_tracks_info),
+                        stringResource(R.string.video_tracks_info),
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }

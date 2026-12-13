@@ -35,8 +35,8 @@ it on an Android 10+ device.
 |---|---|
 | **In-app Instagram** | Open Instagram inside InstaRush instead of jumping to the browser. Share to InstaRush from Instagram, paste a link, or tap **Abrir Instagram** (Open Instagram) and browse from there. |
 | **Desktop view** | If Instagram's mobile login flow does not load, tap **Ordenador** in the top bar to reload the current page with a desktop user-agent; tap **Móvil** to switch back. |
-| **Save what's on screen** | Leave a post, reel, carousel item, active story or highlight on screen and tap **Detectar archivo** (Detect file), then confirm with **Guardar** (Save). In a carousel or highlight, slide to the exact item first. |
-| **Stories and highlights** | When the Instagram player data identifies its MP4, InstaRush can save it: either a progressive MP4, or separate video and audio tracks muxed into one MP4 without re-encoding. If the player exposes no compatible file, the app says so instead of saving the wrong thing. |
+| **Save what's on screen** | Leave the media you want visible in the home feed or open its post, reel, story or highlight. Tap **Detectar archivo** (Detect file), then confirm with **Guardar** (Save). In a carousel or highlight, slide to the exact item first. |
+| **Video playback files** | When Instagram's player data identifies the visible video, InstaRush can save a progressive MP4 or join separate video and audio tracks into one MP4 without re-encoding. |
 | **Gallery album** | Saved files land in the `DCIM/InstaRush` album through MediaStore. **Ver archivo** (View file) opens the last saved file. |
 | **Local session** | Sign in with Instagram's own form in the integrated browser; the session stays on this device. **Cuenta → Reabrir último enlace** resumes the last content, and **Cuenta → Borrar sesión local** clears the local session (gallery files are kept). |
 | **Honest failures** | The app distinguishes "nothing visible found", "the page changed during detection", "detected video has no matching file", unsupported playback formats and Instagram rate limits, instead of failing silently. |
@@ -50,19 +50,20 @@ it on an Android 10+ device.
    The form is Instagram's own and the session stays in the browser
    integrated in the phone. **Cuenta → Reabrir último enlace** lets you
    resume the content.
-3. Open the post, reel, active story or highlight and leave the file you
-   want on screen. In a carousel or a highlight, navigate to the exact
-   item.
+3. Leave the media you want visible in the home feed or open its post,
+   reel, active story or highlight. In a carousel or highlight, navigate
+   to the exact item.
 4. Tap **Detectar archivo** and confirm with **Guardar**. **Ver archivo**
-   opens the last saved file.
+    opens the last saved file.
 
 InstaRush corrects the story viewer's height when an embedded WebView
 collapses it and clips the close button and the top of the story.
 
-Besides direct files, InstaRush can save a story or highlight when it
-identifies the player's MP4 in the data Instagram uses to play it
+Besides direct files, InstaRush can save a video when it identifies the
+player's MP4 in the data Instagram uses to play it
 (progressive MP4, or separate video/audio tracks joined without
-re-encoding). If the player exposes no compatible file, the app tells you.
+re-encoding). Opening a reel by its individual link also lets InstaRush
+match it against the reel code in those data. If the player exposes no compatible file, the app tells you.
 Only save content you own or have permission to save.
 
 **Cuenta → Borrar sesión local** clears the InstaRush session. On older

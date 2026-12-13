@@ -2,16 +2,16 @@ import { cdnUrl, mediaId, progressiveUrl, type StoryEntry, type StorySource } fr
 import { mp4Tracks } from "./manifest.ts";
 
 /**
- * Registro pasivo de metadatos de stories. Observa solo respuestas que la
- * propia página ya solicitó (fetch/XHR del mismo origen a rutas de
- * metadatos y scripts application/json ya presentes). No añade peticiones
- * extra a la cuenta ni endpoints nuevos: límites de 3 MiB por respuesta,
- * escaneo acotado y LRU de 64 entradas con URLs solo CDN HTTPS.
+ * Passive registry for video metadata already loaded by the page. It observes
+ * same-origin responses and existing JSON scripts. It makes no extra requests,
+ * bounds each response to 3 MiB, and keeps at most 64 entries with HTTPS CDN URLs.
  */
 
 const LIMIT_BYTES = 3 * 1024 * 1024;
 const MAX_ENTRIES = 64;
 const REGISTRY_KEY = "__instaRushStoryVideo";
+const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
+const REEL_PERMALINK = /^\/(?:[A-Za-z0-9_.]{1,30}\/)?reel\/([A-Za-z0-9_-]{1,64})\/?$/;
 
 const entries = new Map<string, StoryEntry>();
 const scriptsRead = new WeakSet<object>();
@@ -22,6 +22,20 @@ function asObject(value: unknown): JsonObject | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as JsonObject)
     : null;
+}
+
+function reelCode(item: JsonObject, previous: string | null | undefined): string | null | undefined {
+  if (
+    previous === null || item["media_type"] === 8 || item["media_type"] === "8" ||
+    Array.isArray(item["carousel_media"]) || item["__typename"] === "GraphSidecar" ||
+    item["edge_sidecar_to_children"] != null
+  ) {
+    return null;
+  }
+  const codes = [previous, item["code"], item["shortcode"]].filter(
+    (value): value is string => typeof value === "string" && SHORTCODE.test(value),
+  );
+  return codes.every((code) => code === codes[0]) ? codes[0] : null;
 }
 
 function register(item: JsonObject): void {
@@ -65,6 +79,7 @@ function register(item: JsonObject): void {
       (typeof manifestRaw === "string" && manifestRaw.length < 262144 ? manifestRaw : undefined) ??
       previous?.manifest,
     posters: posters.length ? posters : (previous?.posters ?? []),
+    shortcode: reelCode(item, previous?.shortcode),
   };
   if (!entry.progressive && !entry.manifest) return;
   entries.delete(id);
@@ -152,10 +167,26 @@ async function scanResponse(response: Response): Promise<void> {
   }
 }
 
-function activeEntry(video: HTMLVideoElement, onlyVisibleVideo: boolean): StoryEntry | null {
+function reelEntryByPermalink(poster: string | undefined): StoryEntry | null {
+  const shortcode = location.pathname.match(REEL_PERMALINK)?.[1];
+  if (!shortcode) return null;
+  const matches = Array.from(entries.values()).filter((entry) => entry.shortcode === shortcode);
+  const entry = matches[0];
+  if (matches.length !== 1 || (poster && entry.posters.length && !entry.posters.includes(poster))) {
+    return null;
+  }
+  return entry;
+}
+
+function activeEntry(
+  video: HTMLVideoElement,
+  onlyVisibleVideo: boolean,
+  allowReelPermalink: boolean,
+): StoryEntry | null {
   const route = location.pathname.match(/^\/stories\/(?!highlights\/)[\w.]+\/(\d+)\/?$/);
   const routeId = route?.[1];
-  const target = video.closest("[data-media-id], [data-story-id]");
+  const inStory = location.pathname.startsWith("/stories/");
+  const target = video.closest(inStory ? "[data-media-id], [data-story-id]" : "[data-media-id]");
   const playerId = target
     ? mediaId(target.getAttribute("data-media-id") ?? target.getAttribute("data-story-id"))
     : null;
@@ -173,17 +204,21 @@ function activeEntry(video: HTMLVideoElement, onlyVisibleVideo: boolean): StoryE
     if (routeEntry && routeEntry.posters.length) return null;
   }
   // El ID de highlights identifica la colección, no la story que suena ahora.
-  return routeId && onlyVisibleVideo ? (entries.get(routeId) ?? null) : null;
+  if (routeId && onlyVisibleVideo) return entries.get(routeId) ?? null;
+  return allowReelPermalink && !inStory ? reelEntryByPermalink(poster) : null;
 }
 
-function resolve(video: HTMLVideoElement, onlyVisibleVideo: boolean): StorySource | null {
-  if (!location.pathname.startsWith("/stories/")) return null;
+function resolve(
+  video: HTMLVideoElement,
+  onlyVisibleVideo: boolean,
+  allowReelPermalink = false,
+): StorySource | null {
   for (const script of Array.from(document.querySelectorAll('script[type="application/json"]'))) {
     if (scriptsRead.has(script)) continue;
     scriptsRead.add(script);
     scanText(script.textContent);
   }
-  const entry = activeEntry(video, onlyVisibleVideo);
+  const entry = activeEntry(video, onlyVisibleVideo, allowReelPermalink);
   if (!entry) return null;
   if (entry.progressive) return { url: entry.progressive };
   return entry.manifest ? (mp4Tracks(entry.manifest) ?? { unsupported: true }) : null;
@@ -191,7 +226,11 @@ function resolve(video: HTMLVideoElement, onlyVisibleVideo: boolean): StorySourc
 
 declare global {
   interface Window {
-    __instaRushStoryVideo?: (video: HTMLVideoElement, onlyVisibleVideo: boolean) => StorySource | null;
+    __instaRushStoryVideo?: (
+      video: HTMLVideoElement,
+      onlyVisibleVideo: boolean,
+      allowReelPermalink?: boolean,
+    ) => StorySource | null;
   }
 }
 

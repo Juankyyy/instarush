@@ -382,6 +382,37 @@ class BrowserViewModelTest {
     }
 
     @Test
+    fun `home feed enables detection without replacing the last content link`() = runTest(testDispatcher) {
+        val h = Harness()
+        val post = "https://www.instagram.com/p/ABC123/"
+        h.browser.emit(BrowserSnapshot(url = post, progress = 100, pageStatus = PageStatus.ContentIdle))
+        advanceUntilIdle()
+        h.browser.emit(
+            BrowserSnapshot(url = "https://www.instagram.com/", progress = 100, pageStatus = PageStatus.ContentIdle),
+        )
+        advanceUntilIdle()
+
+        val state = h.viewModel.uiState.value
+        assertTrue(state.detectEnabled)
+        assertEquals(UiMessage.VisibleReady, state.displayedMessage)
+        assertEquals(post, state.lastLink)
+        h.viewModel.onDetectPressed()
+        advanceUntilIdle()
+        assertEquals(1, h.detector.calls)
+
+        h.browser.emit(
+            BrowserSnapshot(
+                url = "https://www.instagram.com/some.user/",
+                progress = 100,
+                pageStatus = PageStatus.ContentIdle,
+            ),
+        )
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.detectEnabled)
+        assertEquals(UiMessage.OpenItem, h.viewModel.uiState.value.displayedMessage)
+    }
+
+    @Test
     fun `detect ready image captures preview and confirm starts single download`() = runTest(testDispatcher) {
         val h = Harness()
         h.detector.result = DetectionResult.Ready(
@@ -678,7 +709,7 @@ class BrowserViewModelTest {
             ),
         )
         advanceUntilIdle()
-        assertEquals(UiMessage.OpenItem, h.viewModel.uiState.value.displayedMessage)
+        assertEquals(UiMessage.VisibleReady, h.viewModel.uiState.value.displayedMessage)
     }
 
     @Test

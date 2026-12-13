@@ -73,11 +73,12 @@ export function mediaId(value: unknown): string | null {
   return match ? match[1] : null;
 }
 
-/** Entrada del registro de stories (progresivo, manifiesto DASH y pósters). */
+/** Video metadata captured from the page. A null shortcode rules out permalink matching. */
 export interface StoryEntry {
   progressive?: string;
   manifest?: string;
   posters: string[];
+  shortcode?: string | null;
 }
 
 /** Resultado de resolver la story visible. */

@@ -240,22 +240,25 @@ export function detectVisible(): DetectPayload {
     if (video) selected = video;
   }
 
-  const videoElement = selected.element as HTMLVideoElement;
   const onlyVisibleVideo = candidates.filter((item) => item.video).length === 1;
-  const storySource =
+  // Count every video in scope for the permalink fallback, including players
+  // excluded by ranking or clipping. A modal can display a different item.
+  const allowReelPermalink = dialogs.length === 0 &&
+    elements.every((element) => element.tagName !== "VIDEO" || element === selected.element);
+  const resolvedVideo =
     !selected.url && selected.video && typeof window.__instaRushStoryVideo === "function"
-      ? window.__instaRushStoryVideo(videoElement, onlyVisibleVideo)
+      ? window.__instaRushStoryVideo(selected.element as HTMLVideoElement, onlyVisibleVideo, allowReelPermalink)
       : null;
-  const url = selected.url ?? storySource?.url;
+  const url = selected.url ?? resolvedVideo?.url;
   if (!url) {
-    return { page, status: storySource?.unsupported ? "unsupported_stream" : "stream" };
+    return { page, status: resolvedVideo?.unsupported ? "unsupported_stream" : "stream" };
   }
   return {
     page,
     status: "ready",
     kind: selected.video ? "video" : "image",
     url,
-    audioUrl: storySource?.audioUrl,
+    audioUrl: resolvedVideo?.audioUrl,
     width: selected.width,
     height: selected.height,
     region: {
