@@ -34,6 +34,7 @@ it on an Android 10+ device.
 | Feature | What you get |
 |---|---|
 | **In-app Instagram** | Open Instagram inside InstaRush instead of jumping to the browser. Share to InstaRush from Instagram, paste a link, or tap **Abrir Instagram** (Open Instagram) and browse from there. |
+| **Desktop view** | If Instagram's mobile login flow does not load, tap **Ordenador** in the top bar to reload the current page with a desktop user-agent; tap **Móvil** to switch back. |
 | **Save what's on screen** | Leave a post, reel, carousel item, active story or highlight on screen and tap **Detectar archivo** (Detect file), then confirm with **Guardar** (Save). In a carousel or highlight, slide to the exact item first. |
 | **Stories and highlights** | When the Instagram player data identifies its MP4, InstaRush can save it: either a progressive MP4, or separate video and audio tracks muxed into one MP4 without re-encoding. If the player exposes no compatible file, the app says so instead of saving the wrong thing. |
 | **Gallery album** | Saved files land in the `DCIM/InstaRush` album through MediaStore. **Ver archivo** (View file) opens the last saved file. |

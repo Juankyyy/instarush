@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">InstaRush</string>
     <string name="account">Cuenta</string>
+    <string name="desktop_mode">Ordenador</string>
+    <string name="mobile_mode">Móvil</string>
     <string name="link_hint">Enlace de Instagram</string>
     <string name="open_link">Abrir</string>
     <string name="open_instagram">Abrir Instagram</string>

@@ -65,6 +65,9 @@ class BrowserViewModelTest {
         val loaded = mutableListOf<String>()
         var backResult = false
         var goBackCalls = 0
+        var reloadCalls = 0
+        var desktopModeEnabled = false
+        val desktopModeCalls = mutableListOf<Boolean>()
 
         override fun load(url: String) {
             loaded.add(url)
@@ -76,7 +79,15 @@ class BrowserViewModelTest {
             return backResult
         }
 
-        override fun reload() = Unit
+        override fun reload() {
+            reloadCalls++
+        }
+
+        override fun setDesktopMode(enabled: Boolean) {
+            desktopModeEnabled = enabled
+            desktopModeCalls.add(enabled)
+        }
+
         override fun saveState(): Any? = null
         override fun restoreState(state: Any?): Boolean = false
         override fun pause() = Unit
@@ -167,6 +178,178 @@ class BrowserViewModelTest {
         assertEquals(listOf("https://www.instagram.com/reel/XYZ123/"), h.browser.loaded)
         assertEquals("https://www.instagram.com/reel/XYZ123/", h.viewModel.uiState.value.lastLink)
         assertEquals("https://www.instagram.com/reel/XYZ123/", h.handle["lastLink"])
+    }
+
+    @Test
+    fun `open instagram home loads home and enters browsing`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+        h.viewModel.onOpenInstagramHome()
+        advanceUntilIdle()
+        assertEquals(listOf("https://www.instagram.com/"), h.browser.loaded)
+        assertEquals(
+            com.instarush.domain.model.BrowserPhase.Browsing,
+            h.viewModel.uiState.value.phase,
+        )
+    }
+
+    @Test
+    fun `sign in from account sheet loads login and closes sheet`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+        h.viewModel.onAccountPressed()
+        assertTrue(h.viewModel.uiState.value.accountOpen)
+        h.viewModel.onSignInPressed()
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.accountOpen)
+        assertEquals(listOf("https://www.instagram.com/accounts/login/"), h.browser.loaded)
+        assertEquals(
+            com.instarush.domain.model.BrowserPhase.Browsing,
+            h.viewModel.uiState.value.phase,
+        )
+    }
+
+    @Test
+    fun `toggle desktop mode applies to browser and reloads current page`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+        h.viewModel.onOpenInstagramHome()
+        advanceUntilIdle()
+
+        h.viewModel.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertTrue(h.viewModel.uiState.value.desktopMode)
+        assertEquals(listOf(true), h.browser.desktopModeCalls)
+        assertTrue(h.browser.desktopModeEnabled)
+        assertEquals(1, h.browser.reloadCalls)
+
+        h.viewModel.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.desktopMode)
+        assertEquals(listOf(true, false), h.browser.desktopModeCalls)
+        assertEquals(2, h.browser.reloadCalls)
+    }
+
+    @Test
+    fun `toggle desktop mode ignored on welcome`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+        h.viewModel.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.desktopMode)
+        assertTrue(h.browser.desktopModeCalls.isEmpty())
+        assertEquals(0, h.browser.reloadCalls)
+    }
+
+    @Test
+    fun `session swap reapplies desktop mode to the new browser`() = runTest(testDispatcher) {
+        val sessions = MutableStateFlow<BrowserPorts?>(null)
+        val browser1 = FakeBrowser()
+        val browser2 = FakeBrowser()
+        val ports1 = BrowserPorts(browser1, FakeDetector(), FakeEraser(), FakePreview())
+        val ports2 = BrowserPorts(browser2, FakeDetector(), FakeEraser(), FakePreview())
+        sessions.value = ports1
+        val vm = BrowserViewModel(sessions, FakeDownload(), NoopLogger, SavedStateHandle())
+        advanceUntilIdle()
+        vm.onOpenInstagramHome()
+        advanceUntilIdle()
+        vm.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.desktopMode)
+
+        // Rotation: the new WebView starts in mobile mode, so the VM reapplies.
+        sessions.value = ports2
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.desktopMode)
+        assertEquals(listOf(true), browser2.desktopModeCalls)
+        assertTrue(browser2.desktopModeEnabled)
+        assertEquals(1, browser2.reloadCalls)
+    }
+
+    @Test
+    fun `sign out resets desktop mode`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+        h.viewModel.onOpenInstagramHome()
+        advanceUntilIdle()
+        h.viewModel.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertTrue(h.viewModel.uiState.value.desktopMode)
+
+        h.viewModel.onConfirmSignOut()
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.desktopMode)
+        assertEquals(listOf(true, false), h.browser.desktopModeCalls)
+    }
+
+    @Test
+    fun `toggle desktop mode ignored while clearing`() = runTest(testDispatcher) {
+        val h = Harness()
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        h.eraser.gate = gate
+        advanceUntilIdle()
+        h.viewModel.onOpenInstagramHome()
+        advanceUntilIdle()
+        h.viewModel.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertTrue(h.viewModel.uiState.value.desktopMode)
+
+        h.viewModel.onConfirmSignOut()
+        advanceUntilIdle()
+        assertTrue(h.viewModel.uiState.value.clearing)
+
+        h.viewModel.onToggleDesktopMode()
+        advanceUntilIdle()
+        // Ignored: still on, no extra call to the browser, no extra reload.
+        assertTrue(h.viewModel.uiState.value.desktopMode)
+        assertEquals(listOf(true), h.browser.desktopModeCalls)
+        assertEquals(1, h.browser.reloadCalls)
+
+        gate.complete(true)
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.desktopMode)
+        assertEquals(listOf(true, false), h.browser.desktopModeCalls)
+    }
+
+    @Test
+    fun `swap during erase with desktop on does not reapply desktop mode`() = runTest(testDispatcher) {
+        val sessions = MutableStateFlow<BrowserPorts?>(null)
+        val browser1 = FakeBrowser()
+        val browser2 = FakeBrowser()
+        val eraser1 = FakeEraser()
+        val gate1 = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        eraser1.gate = gate1
+        val eraser2 = FakeEraser(complete = true)
+        val ports1 = BrowserPorts(browser1, FakeDetector(), eraser1, FakePreview())
+        val ports2 = BrowserPorts(browser2, FakeDetector(), eraser2, FakePreview())
+        sessions.value = ports1
+        val vm = BrowserViewModel(sessions, FakeDownload(), NoopLogger, SavedStateHandle())
+        advanceUntilIdle()
+        vm.onOpenInstagramHome()
+        advanceUntilIdle()
+        vm.onToggleDesktopMode()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.desktopMode)
+
+        vm.onConfirmSignOut()
+        advanceUntilIdle()
+        assertEquals(1, eraser1.calls)
+        assertTrue(vm.uiState.value.clearing)
+
+        // Rotation mid-erase: the new session must NOT get desktop mode or a
+        // reload before its own erase runs.
+        sessions.value = null
+        sessions.value = ports2
+        advanceUntilIdle()
+        assertEquals(1, eraser2.calls)
+        // No reapply happened: the only call is the erase completion's reset
+        // to mobile (false) — never setDesktopMode(true), never a reload.
+        assertEquals(listOf(false), browser2.desktopModeCalls)
+        assertEquals(0, browser2.reloadCalls)
+        assertFalse(vm.uiState.value.desktopMode)
+        gate1.complete(true)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.desktopMode)
     }
 
     @Test

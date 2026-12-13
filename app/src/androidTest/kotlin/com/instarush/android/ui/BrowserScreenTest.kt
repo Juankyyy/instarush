@@ -48,6 +48,7 @@ class BrowserScreenTest {
         override fun load(url: String) = Unit
         override fun goBack(): Boolean = false
         override fun reload() = Unit
+        override fun setDesktopMode(enabled: Boolean) = Unit
         override fun saveState(): Any? = null
         override fun restoreState(state: Any?): Boolean = false
         override fun pause() = Unit

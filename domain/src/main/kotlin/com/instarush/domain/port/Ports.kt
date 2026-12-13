@@ -29,6 +29,13 @@ interface BrowserPort {
     fun reload()
 
     /**
+     * Requests the desktop (or mobile) rendering of pages: swaps the
+     * user-agent and viewport mode. Takes effect on the next load/reload.
+     * Must be called on the main thread (it touches WebView settings).
+     */
+    fun setDesktopMode(enabled: Boolean)
+
+    /**
      * Estado opaco del WebView (Bundle en plataforma). El dominio solo lo
      * transporta entre save/restore del mismo ciclo de vida; null si no hay.
      */

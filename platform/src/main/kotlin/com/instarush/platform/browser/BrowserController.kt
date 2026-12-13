@@ -1,9 +1,13 @@
 package com.instarush.platform.browser
 
 import android.content.Context
+import android.net.http.SslError
 import android.os.Bundle
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -36,6 +40,9 @@ import java.util.concurrent.atomic.AtomicLong
  * a archivos/contenido, mixed content nunca, Safe Browsing y sin cookies de
  * terceros. El bootstrap de stories se inyecta en document-start solo en los
  * orígenes exactos y solo si la WebView soporta la función.
+ *
+ * El modo escritorio («Vista ordenador») solo cambia user-agent y viewport;
+ * no altera la política de navegación ni de cookies descrita arriba.
  */
 class BrowserController(
     context: Context,
@@ -63,6 +70,13 @@ class BrowserController(
 
     @Volatile
     private var pageStartedAtNanos: Long = 0L
+
+    /** Default WebView user-agent, restored when desktop mode is off. */
+    private var defaultUserAgent: String = ""
+
+    @Volatile
+    var desktopMode: Boolean = false
+        private set
 
     val bridgeSupported: Boolean =
         WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
@@ -107,12 +121,18 @@ class BrowserController(
 
     private fun configureSettings() {
         val settings: WebSettings = webView.settings
+        defaultUserAgent = WebSettings.getDefaultUserAgent(webView.context).orEmpty()
+            .ifBlank { settings.userAgentString }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.setSafeBrowsingEnabled(true)
+        // Lets window.open attempts reach onCreateWindow (which logs and
+        // refuses them for now) instead of being dropped silently.
+        settings.setSupportMultipleWindows(true)
+        settings.javaScriptCanOpenWindowsAutomatically = true
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
         cookies.setAcceptThirdPartyCookies(webView, false)
@@ -120,6 +140,25 @@ class BrowserController(
 
     private fun configureClients() {
         webView.webChromeClient = object : WebChromeClient() {
+            // Single-WebView design: log popup attempts, never open a second
+            // window. The target URL is not visible here; if a page relies on
+            // window.open, the nav.* events show the missed navigation.
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message,
+            ): Boolean {
+                logger.event(
+                    "nav.createWindow",
+                    attributes = mapOf(
+                        "dialog" to isDialog.toString(),
+                        "userGesture" to isUserGesture.toString(),
+                    ),
+                )
+                return false
+            }
+
             override fun onProgressChanged(view: WebView, progress: Int) {
                 if (clearing || destroyed) return
                 _snapshot.update { snap ->
@@ -135,6 +174,14 @@ class BrowserController(
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val blocked = request.isForMainFrame &&
                     !InstagramUrlPolicy.canNavigate(request.url.toString())
+                logger.event(
+                    "nav.override",
+                    attributes = mapOf(
+                        "url" to sanitizedUrl(request.url.toString()),
+                        "mainFrame" to request.isForMainFrame.toString(),
+                        "blocked" to blocked.toString(),
+                    ),
+                )
                 if (blocked && !clearing) {
                     updateStatus(PageStatus.OutsideInstagram)
                 }
@@ -146,6 +193,10 @@ class BrowserController(
                 request: WebResourceRequest,
             ): WebResourceResponse? {
                 if (request.isForMainFrame && !allowedPage(request.url.toString())) {
+                    logger.event(
+                        "nav.interceptBlocked",
+                        attributes = mapOf("url" to sanitizedUrl(request.url.toString())),
+                    )
                     return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return null
@@ -154,6 +205,13 @@ class BrowserController(
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 navigationCounter.incrementAndGet()
                 pageStartedAtNanos = System.nanoTime()
+                logger.event(
+                    "nav.pageStarted",
+                    attributes = mapOf(
+                        "url" to sanitizedUrl(url),
+                        "allowed" to allowedPage(url).toString(),
+                    ),
+                )
                 if (clearing || destroyed) return
                 if (!allowedPage(url)) {
                     view.stopLoading()
@@ -191,6 +249,7 @@ class BrowserController(
                         durationMs = (System.nanoTime() - pageStartedAtNanos) / 1_000_000L,
                         attributes = mapOf(
                             "failed" to pageFailed.toString(),
+                            "url" to sanitizedUrl(url),
                             "hostKind" to if (InstagramUrlPolicy.isContent(url)) "content" else "other",
                         ),
                     )
@@ -211,6 +270,13 @@ class BrowserController(
                 errorResponse: WebResourceResponse,
             ) {
                 if (!request.isForMainFrame || clearing || destroyed) return
+                logger.event(
+                    "nav.httpError",
+                    attributes = mapOf(
+                        "status" to errorResponse.statusCode.toString(),
+                        "url" to sanitizedUrl(request.url.toString()),
+                    ),
+                )
                 pageFailed = true
                 updateStatus(
                     when {
@@ -227,14 +293,52 @@ class BrowserController(
                 error: WebResourceError,
             ) {
                 if (!request.isForMainFrame || clearing || destroyed) return
+                logger.event(
+                    "nav.error",
+                    attributes = mapOf(
+                        "code" to error.errorCode.toString(),
+                        "url" to sanitizedUrl(request.url.toString()),
+                        "description" to error.description?.toString().orEmpty(),
+                    ),
+                )
                 pageFailed = true
                 updateStatus(PageStatus.PageError)
+            }
+
+            override fun onReceivedSslError(
+                view: WebView,
+                handler: SslErrorHandler,
+                error: SslError,
+            ) {
+                logger.event(
+                    "nav.sslError",
+                    attributes = mapOf(
+                        "url" to sanitizedUrl(error.url),
+                        "primaryError" to error.primaryError.toString(),
+                    ),
+                )
+                // Unchanged: cancel the load (WebView default).
+                super.onReceivedSslError(view, handler, error)
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+            ): Boolean {
+                logger.event(
+                    "nav.renderGone",
+                    attributes = mapOf("didCrash" to detail.didCrash().toString()),
+                )
+                return false
             }
         }
     }
 
     private fun allowedPage(url: String?): Boolean =
         url == "about:blank" || InstagramUrlPolicy.canNavigate(url)
+
+    /** scheme://host/category only, never deeper path/query (debug logs). */
+    internal fun sanitizedUrl(url: String?): String = NavLogUrl.sanitize(url)
 
     private fun updateStatus(status: PageStatus) {
         _snapshot.update { it.copy(pageStatus = status) }
@@ -269,6 +373,30 @@ class BrowserController(
 
     override fun reload() {
         if (!destroyed && !clearing) webView.reload()
+    }
+
+    override fun setDesktopMode(enabled: Boolean) {
+        if (destroyed) return
+        applyDesktopMode(enabled)
+        logger.event(
+            "nav.desktopMode",
+            attributes = mapOf("enabled" to enabled.toString()),
+        )
+    }
+
+    private fun applyDesktopMode(enabled: Boolean) {
+        // eraseSession calls this from its finally: after a rotation destroyed
+        // the WebView, any settings access would throw and skip the cleanup.
+        if (destroyed) return
+        val settings: WebSettings = webView.settings
+        settings.userAgentString = if (enabled) {
+            DesktopUserAgent.from(defaultUserAgent)
+        } else {
+            defaultUserAgent.ifBlank { settings.userAgentString }
+        }
+        settings.useWideViewPort = enabled
+        settings.loadWithOverviewMode = enabled
+        desktopMode = enabled
     }
 
     override fun saveState(): Any? {
@@ -329,6 +457,7 @@ class BrowserController(
         } finally {
             // Ante cualquier camino (timeout, excepción, éxito) el navegador
             // queda utilizable y en la pantalla inicial.
+            applyDesktopMode(false)
             pageFailed = false
             pageStartedAtNanos = 0L
             _snapshot.value = BrowserSnapshot()
