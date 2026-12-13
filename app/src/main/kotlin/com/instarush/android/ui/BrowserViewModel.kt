@@ -11,6 +11,7 @@ import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.model.PageStatus
+import com.instarush.domain.policy.InstagramLinkKind
 import com.instarush.domain.policy.InstagramUrlPolicy
 import com.instarush.domain.port.AppLogger
 import com.instarush.domain.port.DownloadPort
@@ -58,6 +59,9 @@ data class BrowserUiState(
 ) {
     val isDownloading: Boolean get() = download is DownloadUiState.Running
 
+    private val canDetectOnPage: Boolean
+        get() = isContentPage || InstagramUrlPolicy.parse(url)?.kind == InstagramLinkKind.Home
+
     /** Disponibilidad derivada del botón Detectar (no flags independientes). */
     val detectEnabled: Boolean
         get() = phase == BrowserPhase.Browsing &&
@@ -65,7 +69,7 @@ data class BrowserUiState(
             !detecting &&
             !isDownloading &&
             !isLoading &&
-            isContentPage &&
+            canDetectOnPage &&
             pageStatus == PageStatus.ContentIdle
 
     /** Mensaje a mostrar: override > descarga > detección > estado de página. */
@@ -78,11 +82,11 @@ data class BrowserUiState(
             download is DownloadUiState.Failed -> download.error.toUiMessage()
             download is DownloadUiState.Completed -> UiMessage.Saved
             phase == BrowserPhase.Welcome -> UiMessage.Initial
-            else -> pageStatus.toUiMessage(isContentPage)
+            else -> pageStatus.toUiMessage(canDetectOnPage)
         }
 }
 
-private fun PageStatus.toUiMessage(isContent: Boolean): UiMessage = when (this) {
+private fun PageStatus.toUiMessage(canDetectOnPage: Boolean): UiMessage = when (this) {
     PageStatus.Loading -> UiMessage.Loading
     PageStatus.LoginNeeded -> UiMessage.LoginNeeded
     PageStatus.Challenge -> UiMessage.Challenge
@@ -92,7 +96,7 @@ private fun PageStatus.toUiMessage(isContent: Boolean): UiMessage = when (this) 
     PageStatus.NoMedia -> UiMessage.NoMedia
     PageStatus.StreamOnly -> UiMessage.StreamOnly
     PageStatus.UnsupportedStream -> UiMessage.UnsupportedStream
-    PageStatus.ContentIdle -> if (isContent) UiMessage.VisibleReady else UiMessage.OpenItem
+    PageStatus.ContentIdle -> if (canDetectOnPage) UiMessage.VisibleReady else UiMessage.OpenItem
 }
 
 /** Efectos únicos para la Activity (abrir el archivo en un visor externo). */

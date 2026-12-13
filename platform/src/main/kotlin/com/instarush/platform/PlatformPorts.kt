@@ -1,6 +1,7 @@
 package com.instarush.platform
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.view.Window
 import com.instarush.platform.browser.BrowserController
 import com.instarush.platform.browser.SessionEraserImpl
@@ -34,10 +35,9 @@ class PlatformPorts(
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val appContext: Context = context.applicationContext
+    private val isDebug = appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-    val logger: AndroidLogger = AndroidLogger(
-        isDebug = appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
-    )
+    val logger: AndroidLogger = AndroidLogger(isDebug = isDebug)
     val downloader: OkHttpMediaDownloader = OkHttpMediaDownloader()
     val gallery: MediaStoreGalleryWriter = MediaStoreGalleryWriter(appContext)
     val muxer: AndroidTrackMuxer = AndroidTrackMuxer()
@@ -56,7 +56,7 @@ class PlatformPorts(
         val controller = BrowserController(activityContext, logger)
         return BrowserSession(
             controller = controller,
-            detector = DetectorBridge(controller, logger),
+            detector = DetectorBridge(controller, logger, diagnosticsEnabled = isDebug),
             eraser = SessionEraserImpl(controller, logger),
             preview = PreviewCapture(controller, windowProvider),
         )

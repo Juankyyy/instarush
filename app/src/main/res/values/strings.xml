@@ -20,7 +20,7 @@
     <string name="stream_only">Se detectó el vídeo, pero no se encontró un archivo que corresponda a lo que estás viendo.</string>
     <string name="unsupported_stream">La fuente de este vídeo usa un formato de reproducción que InstaRush aún no puede guardar.</string>
     <string name="saving_story_tracks">Guardando el vídeo y el audio en un MP4…</string>
-    <string name="story_tracks_info">Es una story con vídeo y audio separados: se descargarán las dos pistas y se unirán en un MP4 sin recodificar.</string>
+    <string name="video_tracks_info">Se descargarán las pistas de vídeo y audio por separado y se unirán en un MP4 sin recodificar.</string>
     <string name="page_changed">El contenido cambió durante la detección. Abre el archivo que quieras guardar e inténtalo de nuevo.</string>
     <string name="detecting">Buscando el archivo visible…</string>
     <string name="loading">Cargando Instagram…</string>

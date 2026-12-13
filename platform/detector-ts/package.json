@@ -9,7 +9,7 @@
     "build": "npm run typecheck && npm run build:bootstrap && npm run build:detector",
     "build:bootstrap": "esbuild src/index-bootstrap.ts --bundle --minify --target=es2020 --outfile=../src/main/assets/detector-bootstrap.js",
     "build:detector": "esbuild src/index-detector.ts --bundle --minify --target=es2020 --outfile=../src/main/assets/detector.js",
-    "test:ts": "esbuild test/shared.test.ts --bundle --platform=node --format=esm --outfile=test/.build/shared.test.mjs && node --test test/.build/shared.test.mjs"
+    "test:ts": "esbuild test/*.test.ts --bundle --platform=node --format=esm --outdir=test/.build --out-extension:.js=.mjs && node --test \"test/.build/*.test.mjs\""
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
