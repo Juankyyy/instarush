@@ -76,6 +76,28 @@ class InstagramUrlPolicyTest {
     }
 
     @Test
+    fun `preserves a single valid carousel position only for publication links`() {
+        assertEquals(
+            "https://www.instagram.com/some.user/p/abc/?img_index=5",
+            InstagramUrlPolicy.extractCanonical("https://instagram.com/some.user/p/abc/?igsh=tracking&img_index=5"),
+        )
+        assertEquals(
+            "https://www.instagram.com/share/p/abc/?img_index=2",
+            InstagramUrlPolicy.extractCanonical("https://instagram.com/share/p/abc/?img_index=2"),
+        )
+        listOf("img_index=5&img_index=1", "img_index=0", "img_index=05").forEach { query ->
+            assertEquals(
+                "https://www.instagram.com/p/abc/",
+                InstagramUrlPolicy.extractCanonical("https://instagram.com/p/abc/?$query"),
+            )
+        }
+        assertEquals(
+            "https://www.instagram.com/reel/abc/",
+            InstagramUrlPolicy.extractCanonical("https://instagram.com/reel/abc/?img_index=5"),
+        )
+    }
+
+    @Test
     fun `rejects http userinfo non-443 port and lookalike hosts`() {
         assertNull(InstagramUrlPolicy.extractCanonical("http://www.instagram.com/p/ABC123/"))
         assertNull(InstagramUrlPolicy.extractCanonical("https://user:pass@www.instagram.com/p/ABC123/"))

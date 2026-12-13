@@ -1,5 +1,6 @@
 import { cdnUrl, mediaId, progressiveUrl, type HighlightDiagnostics, type StoryEntry, type StorySource } from "./shared.ts";
 import { mp4Tracks } from "./manifest.ts";
+import { ShareMetadata } from "./share-metadata.ts";
 
 /**
  * Passive registry for video metadata already loaded by the page. It observes
@@ -27,6 +28,7 @@ const highlightLists = new Map<string, string[][] | null>();
 const highlightGeneric = new Map<string, string[][]>();
 const MAX_COLLECTION_LISTS = 4;
 const scriptsRead = new WeakSet<object>();
+let shareMetadata: ShareMetadata | undefined;
 
 type JsonObject = Record<string, unknown>;
 
@@ -237,6 +239,7 @@ function scan(root: unknown, fromNetwork = false, collectionId?: string | null):
         rememberHighlightList(item, effectiveId);
       }
       register(item);
+      shareMetadata?.observe(item);
       if (item["reel_type"] === "user_reel") rememberStoryList(item);
       // A response can identify the highlight by its reel key even when it
       // was prefetched before Instagram updated the current route.
@@ -258,7 +261,11 @@ function scan(root: unknown, fromNetwork = false, collectionId?: string | null):
 }
 
 function scanText(text: string | null | undefined, fromNetwork = false, collectionId?: string | null): void {
-  if (!text || text.length > LIMIT_BYTES || !/(video_versions|video_url|dash_manifest)/.test(text)) return;
+  if (!text || text.length > LIMIT_BYTES) return;
+  if (!/(video_versions|video_url|dash_manifest)/.test(text) &&
+    !(shareMetadata && /(image_versions2|display_url|display_src|carousel_media|sidecar|profile_pic|user_reel)/.test(text))) {
+    return;
+  }
   const json = text.replace(/^\s*for\s*\(;;\);\s*/, "");
   try {
     scan(JSON.parse(json) as unknown, fromNetwork, collectionId);
@@ -280,7 +287,8 @@ function metadataResponse(value: string): boolean {
     const url = new URL(value);
     return (
       url.origin === location.origin &&
-      /^\/(?:graphql\/query|api\/graphql|api\/v1\/feed\/reels_media)(?:\/|$)/.test(url.pathname)
+      (/^\/(?:graphql\/query|api\/graphql|api\/v1\/feed\/reels_media)(?:\/|$)/.test(url.pathname) ||
+        (!!shareMetadata && /^\/api\/v1\/(?:users\/web_profile_info|feed\/user)(?:\/|$)/.test(url.pathname)))
     );
   } catch {
     return false;
@@ -328,7 +336,7 @@ function entryByShortcode(shortcode: string, poster: string | undefined): StoryE
   return entry;
 }
 
-function timestampShortcode(post: Element): string | undefined {
+export function timestampShortcode(post: Element): string | undefined {
   // The timestamp belongs to this publication, unlike links in its caption.
   let shortcode: string | undefined;
   for (const timestamp of post.querySelectorAll("a[href] time")) {
@@ -368,7 +376,7 @@ function feedSlideIndex(post: Element, video: HTMLVideoElement, count: number): 
   return index === buttons.indexOf(markers[0]) ? index : -1;
 }
 
-function permalinkSlideIndex(post: Element, video: HTMLVideoElement, count: number): number {
+export function permalinkSlideIndex(post: Element, element: Element, count: number): number {
   const indices = new URLSearchParams(location.search).getAll("img_index");
   const position = indices[0] ?? "1";
   if (indices.length > 1 || !/^[1-9]\d?$/.test(position)) return -1;
@@ -377,12 +385,13 @@ function permalinkSlideIndex(post: Element, video: HTMLVideoElement, count: numb
 
   // The mobile post viewer renders only nearby slides plus a spacer. Check
   // the slide's absolute offset and its alignment instead of its DOM order.
-  const slide = video.closest<HTMLElement>("li");
+  const slide = element.closest<HTMLElement>("li");
   const list = slide?.parentElement;
   const viewer = list?.closest('[role="presentation"]');
   if (!slide || list?.tagName !== "UL" || !viewer || viewer.closest(FEED_ARTICLE) !== post ||
     getComputedStyle(viewer).overflowX === "visible" ||
-    slide.hasAttribute("inert") || slide.querySelectorAll("video").length !== 1) return -1;
+    slide.hasAttribute("inert") ||
+    (element.tagName === "VIDEO" && slide.querySelectorAll("video").length !== 1)) return -1;
   const translation = /^translateX\((\d+(?:\.\d+)?)px\)$/.exec(slide.style.transform);
   if (!translation) return -1;
   const frame = viewer.getBoundingClientRect();
@@ -456,17 +465,17 @@ function hasSlidingFill(segment: Element): boolean {
     Math.abs(bar.left - track.left - fraction * track.width) <= 2;
 }
 
-function activeSegmentInfo(
-  video: HTMLVideoElement,
+export function activeSegmentInfo(
+  element: Element,
   allowSingle: boolean,
 ): { count: number; index: number; marked: boolean } | null {
-  const media = video.getBoundingClientRect();
+  const media = element.getBoundingClientRect();
 
   // Search from the selected video upwards: the progress row belongs to
   // this viewer, and nearby ancestors keep the scan small.
   let matchingGroup: Element[] | null = null;
   const examined = new Set<Element>();
-  for (let ancestor: Element | null = video.parentElement, depth = 0;
+  for (let ancestor: Element | null = element.parentElement, depth = 0;
     ancestor && depth++ < 30 && !matchingGroup;
     ancestor = ancestor.parentElement) {
     const rows = segmentRowsIn(ancestor, media, examined, allowSingle);
@@ -622,25 +631,40 @@ function activeEntry(
   return allowReelPermalink && permalink?.[1] === "reel" ? entryByShortcode(permalink[2], poster) : null;
 }
 
+function scanScripts(): void {
+  for (const script of Array.from(document.querySelectorAll('script[type="application/json"]'))) {
+    if (scriptsRead.has(script)) continue;
+    scriptsRead.add(script);
+    scanText(script.textContent);
+  }
+}
+
+function videoSource(entry: StoryEntry | null | undefined): StorySource | null {
+  if (!entry) return null;
+  if (entry.progressive) return { url: entry.progressive };
+  return entry.manifest ? (mp4Tracks(entry.manifest) ?? { unsupported: true }) : null;
+}
+
 function resolve(
   video: HTMLVideoElement,
   onlyVisibleVideo: boolean,
   allowReelPermalink = false,
   diagnostics?: HighlightDiagnostics,
 ): StorySource | null {
-  for (const script of Array.from(document.querySelectorAll('script[type="application/json"]'))) {
-    if (scriptsRead.has(script)) continue;
-    scriptsRead.add(script);
-    scanText(script.textContent);
-  }
-  const entry = activeEntry(video, onlyVisibleVideo, allowReelPermalink, diagnostics);
-  if (!entry) return null;
-  if (entry.progressive) return { url: entry.progressive };
-  return entry.manifest ? (mp4Tracks(entry.manifest) ?? { unsupported: true }) : null;
+  scanScripts();
+  return videoSource(activeEntry(video, onlyVisibleVideo, allowReelPermalink, diagnostics));
+}
+
+export interface QuickShareRegistry {
+  metadata: ShareMetadata;
+  storyLists: (owner: string) => string[][] | null | undefined;
+  highlightLists: (collection: string) => string[][] | null | undefined;
 }
 
 declare global {
   interface Window {
+    __instaRushQuickShareEnabled?: boolean;
+    __instaRushShareRegistry?: () => QuickShareRegistry;
     __instaRushStoryVideo?: (
       video: HTMLVideoElement,
       onlyVisibleVideo: boolean,
@@ -657,6 +681,20 @@ declare global {
 export function installStoryRegistry(): void {
   if (window !== window.top || window[REGISTRY_KEY]) return;
   if (!/^https:\/\/(?:www\.)?instagram\.com$/.test(location.origin)) return;
+  if (window.__instaRushQuickShareEnabled === true) {
+    const metadata = new ShareMetadata(id => videoSource(entries.get(id)));
+    shareMetadata = metadata;
+    Object.defineProperty(window, "__instaRushShareRegistry", {
+      value: (): QuickShareRegistry => {
+        scanScripts();
+        return {
+          metadata,
+          storyLists: owner => storyLists.get(owner),
+          highlightLists: collection => highlightLists.get(collection),
+        };
+      },
+    });
+  }
 
   const originalFetch = window.fetch;
   if (typeof originalFetch === "function") {

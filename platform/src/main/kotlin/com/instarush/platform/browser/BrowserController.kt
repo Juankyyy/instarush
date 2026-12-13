@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicLong
 class BrowserController(
     context: Context,
     private val logger: AppLogger,
+    quickShare: Boolean = false,
 ) : BrowserPort {
 
     val webView: WebView = WebView(context)
@@ -93,7 +94,9 @@ class BrowserController(
         "https://instagram.com",
     )
 
-    internal val bootstrapScript: String = loadAsset(context, "detector-bootstrap.js")
+    internal val bootstrapScript: String = loadAsset(context, "detector-bootstrap.js").let { bootstrap ->
+        if (quickShare && bootstrap.isNotBlank()) "window.__instaRushQuickShareEnabled = true;\n$bootstrap" else bootstrap
+    }
     internal val detectorScript: String = loadAsset(context, "detector.js")
 
     init {

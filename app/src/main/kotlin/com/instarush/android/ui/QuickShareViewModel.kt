@@ -1,0 +1,399 @@
+package com.instarush.android.ui
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.PageStatus
+import com.instarush.domain.model.SharedContent
+import com.instarush.domain.model.SharedMedia
+import com.instarush.domain.model.SharedPost
+import com.instarush.domain.policy.InstagramLinkKind
+import com.instarush.domain.policy.InstagramUrlPolicy
+import com.instarush.domain.port.DownloadUiState
+import com.instarush.domain.port.SharedPagePort
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
+
+internal enum class ProfileTab { Photo, Stories, Posts }
+internal enum class ShareIssue { InvalidLink, Login, Challenge, RateLimit, PageError, NotAvailable, NoPosts }
+
+internal data class QuickShareState(
+    val media: SharedContent.Media? = null,
+    val profile: SharedContent.Profile? = null,
+    val stories: SharedContent.Media? = null,
+    val tab: ProfileTab = ProfileTab.Posts,
+    val showingPost: Boolean = false,
+    val selectedIndex: Int = 0,
+    val selectedStory: Int = 0,
+    val selectedPost: SharedPost? = null,
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val issue: ShareIssue? = null,
+    val authenticating: Boolean = false,
+    val busy: Boolean = false,
+    val download: DownloadUiState = DownloadUiState.Idle,
+) {
+    val selectedMedia: SharedMedia?
+        get() = when {
+            showingPost || profile == null -> media?.items?.getOrNull(selectedIndex)
+            tab == ProfileTab.Photo -> profile.avatar
+            tab == ProfileTab.Stories -> stories?.items?.getOrNull(selectedStory)
+            else -> null
+        }
+}
+
+internal class QuickShareViewModel(
+    private val savedState: SavedStateHandle,
+    globalDownload: StateFlow<DownloadUiState>,
+    private val startDownload: (DownloadRequest) -> StateFlow<DownloadUiState>?,
+) : ViewModel() {
+    private enum class Destination { Root, Post, Stories }
+
+    private var root: String? = savedState[ROOT]
+    private var target: String? = root
+    private var destination = Destination.Root
+    private var page: SharedPagePort? = null
+    private var loadedUrl: String? = null
+    private var pageJob: Job? = null
+    private var downloadJob: Job? = null
+    private var downloadGeneration = 0
+    private var selectedFile: String? = null
+    private var lastDownload: DownloadUiState = DownloadUiState.Idle
+    private val _state = MutableStateFlow(QuickShareState(busy = globalDownload.value is DownloadUiState.Running))
+    val state = _state.asStateFlow()
+    val browserLink: String? get() = target ?: root
+
+    init {
+        viewModelScope.launch {
+            globalDownload.collect { observed -> _state.update { it.copy(busy = observed is DownloadUiState.Running) } }
+        }
+    }
+
+    fun attach(session: SharedPagePort) {
+        page = session
+        loadedUrl = null
+        when {
+            _state.value.authenticating -> signIn()
+            _state.value.loading || (_state.value.profile == null && _state.value.media == null &&
+                _state.value.issue == null && root != null) -> resolve()
+        }
+    }
+
+    fun detach(session: SharedPagePort) {
+        if (page !== session) return
+        pageJob?.cancel()
+        page = null
+        loadedUrl = null
+        _state.update { it.copy(loadingMore = false) }
+    }
+
+    fun openShare(text: String?) {
+        pageJob?.cancel()
+        downloadGeneration++
+        downloadJob?.cancel()
+        selectedFile = null
+        lastDownload = DownloadUiState.Idle
+        root = InstagramUrlPolicy.extractCanonical(text)
+        savedState[ROOT] = root
+        target = root
+        destination = Destination.Root
+        _state.update { QuickShareState(issue = if (root == null) ShareIssue.InvalidLink else null, busy = it.busy) }
+        if (root != null) resolve()
+    }
+
+    fun select(index: Int) {
+        val current = _state.value
+        if (current.profile != null && !current.showingPost && current.tab == ProfileTab.Stories) {
+            if (current.stories?.items?.indices?.contains(index) != true) return
+            _state.update { it.copy(selectedStory = index) }
+        } else {
+            if (current.media?.items?.indices?.contains(index) != true) return
+            _state.update { it.copy(selectedIndex = index) }
+        }
+        showSelectedDownload()
+    }
+
+    fun selectPost(post: SharedPost) {
+        _state.update { it.copy(selectedPost = post) }
+    }
+
+    fun openPost() {
+        val post = _state.value.selectedPost ?: return
+        _state.update { it.copy(showingPost = true, issue = null, media = null, loadingMore = false) }
+        target = post.url
+        destination = Destination.Post
+        resolve()
+    }
+
+    fun tab(tab: ProfileTab) {
+        val profile = _state.value.profile ?: return
+        if (tab == _state.value.tab) return
+        pageJob?.cancel()
+        _state.update { it.copy(tab = tab, loading = false, issue = null, loadingMore = false) }
+        destination = if (tab == ProfileTab.Stories) Destination.Stories else Destination.Root
+        target = if (tab == ProfileTab.Stories) "${InstagramUrlPolicy.HOME}stories/${profile.username}/" else root
+        showSelectedDownload()
+        if (tab == ProfileTab.Stories && _state.value.stories == null) resolve()
+    }
+
+    fun back(): Boolean {
+        if (_state.value.authenticating) {
+            if (page?.goBack() == true) return true
+            retry()
+            return true
+        }
+        if (!_state.value.showingPost) return false
+        pageJob?.cancel()
+        target = root
+        destination = Destination.Root
+        _state.update { it.copy(showingPost = false, media = null, issue = null, loading = false) }
+        showSelectedDownload()
+        return true
+    }
+
+    fun retry() {
+        _state.update { it.copy(authenticating = false) }
+        resolve()
+    }
+
+    fun signIn() {
+        val session = page ?: return
+        val link = target ?: return
+        pageJob?.cancel()
+        val continuingChallenge = _state.value.issue == ShareIssue.Challenge &&
+            session.snapshot.pageStatus == PageStatus.Challenge
+        val returnPath = link.removePrefix(InstagramUrlPolicy.HOME)
+        val encoded = URLEncoder.encode("/$returnPath", Charsets.UTF_8.name())
+        _state.update { it.copy(authenticating = true, loading = false, loadingMore = false, issue = null) }
+        if (!continuingChallenge) session.load("${InstagramUrlPolicy.LOGIN}?next=$encoded")
+        loadedUrl = null
+        pageJob = viewModelScope.launch {
+            repeat(LOGIN_ATTEMPTS) {
+                val snap = session.snapshot
+                val kind = InstagramUrlPolicy.parse(snap.url)?.kind
+                if (snap.pageStatus == PageStatus.ContentIdle &&
+                    (kind == InstagramLinkKind.Home || kind in RESOLVED_LINKS)
+                ) {
+                    _state.update { it.copy(authenticating = false) }
+                    // Instagram may normalize the username or expand a share link after sign-in.
+                    // Always reload the requested link rather than binding to the destination of the login redirect.
+                    resolve()
+                    return@launch
+                }
+                delay(250)
+            }
+        }
+    }
+
+    fun morePosts() {
+        val current = _state.value
+        val previous = current.profile ?: return
+        val session = page ?: return
+        if (!previous.canLoadMore || current.loadingMore || current.showingPost || current.tab != ProfileTab.Posts) {
+            return
+        }
+        val url = "${InstagramUrlPolicy.HOME}${previous.username}/"
+        _state.update { it.copy(loadingMore = true) }
+        pageJob?.cancel()
+        if (loadedUrl != url) {
+            loadedUrl = url
+            session.load(url)
+        }
+        pageJob = viewModelScope.launch {
+            repeat(PAGINATION_ATTEMPTS) {
+                val next = session.inspect(url, morePosts = true) as? SharedContent.Profile
+                if (next != null) {
+                    val merged = (previous.posts + next.posts).associateBy(SharedPost::url).values.take(MAX_POSTS)
+                    if (merged.size > previous.posts.size) {
+                        _state.update {
+                            it.copy(
+                                profile = next.copy(
+                                    posts = merged,
+                                    canLoadMore = next.canLoadMore && merged.size < MAX_POSTS,
+                                ),
+                                loadingMore = false,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+                delay(400)
+            }
+            _state.update { it.copy(profile = previous.copy(canLoadMore = false), loadingMore = false) }
+        }
+    }
+
+    fun downloadSelected() {
+        val current = _state.value
+        val candidate = current.selectedMedia?.candidate ?: return
+        val key = fileKey() ?: return
+        if (current.busy || current.loading || current.authenticating ||
+            current.download is DownloadUiState.Completed
+        ) return
+        val tracked = startDownload(candidate.toDownloadRequest()) ?: return
+        selectedFile = key
+        lastDownload = tracked.value
+        showSelectedDownload()
+        downloadJob?.cancel()
+        val downloadId = ++downloadGeneration
+        downloadJob = viewModelScope.launch {
+            tracked.collect { update ->
+                if (downloadId == downloadGeneration) {
+                    lastDownload = update
+                    showSelectedDownload()
+                }
+            }
+        }
+    }
+
+    private fun resolve() {
+        val link = target ?: return
+        val session = page ?: return
+        val requested = destination
+        pageJob?.cancel()
+        _state.update { it.copy(loading = true, issue = null, loadingMore = false) }
+        loadedUrl = link
+        session.load(link)
+        pageJob = viewModelScope.launch {
+            var partial: SharedContent.Media? = null
+            var emptyProfile: SharedContent.Profile? = null
+            var identity = link
+            var firstPartialAt: Int? = null
+            var loginHints = 0
+            val original = InstagramUrlPolicy.parse(link)
+            repeat(RESOLUTION_ATTEMPTS) { attempt ->
+                val snap = session.snapshot
+                val error = when (snap.pageStatus) {
+                    PageStatus.LoginNeeded -> ShareIssue.Login
+                    PageStatus.Challenge -> ShareIssue.Challenge
+                    PageStatus.RateLimited -> ShareIssue.RateLimit
+                    PageStatus.PageError, PageStatus.OutsideInstagram -> ShareIssue.PageError
+                    else -> null
+                }
+                if (error != null) {
+                    fail(error)
+                    return@launch
+                }
+                if (identity == link && original?.kind == InstagramLinkKind.Share &&
+                    original.storyMediaId == null && !link.contains("?img_index=")
+                ) {
+                    val redirected = InstagramUrlPolicy.parse(snap.url)
+                    if (redirected != null && redirected.kind in RESOLVED_LINKS) identity = redirected.canonical
+                }
+                val content = session.inspect(identity, requested == Destination.Stories)
+                loginHints = if (content == SharedContent.LoginRequired) loginHints + 1 else 0
+                when (content) {
+                    is SharedContent.Media -> {
+                        if (!content.incomplete) {
+                            display(content, requested)
+                            return@launch
+                        }
+                        val readyAssets = content.items.count { it.candidate != null }
+                        if (readyAssets > 0 || content.items.any { it.previewUrl != null }) {
+                            val previous = partial
+                            val previousAssets = previous?.items?.count { it.candidate != null } ?: 0
+                            if (previous == null || readyAssets > previousAssets ||
+                                readyAssets == previousAssets && content.items.size >= previous.items.size
+                            ) {
+                                partial = content
+                            }
+                            val started = firstPartialAt ?: attempt.also { firstPartialAt = it }
+                            if (attempt - started >= PARTIAL_WAIT_ATTEMPTS) {
+                                finishResolution(partial, requested)
+                                return@launch
+                            }
+                        }
+                    }
+                    is SharedContent.Profile -> {
+                        val knownAvatar = emptyProfile?.takeIf { it.username == content.username }?.avatar
+                        val profile = content.copy(avatar = content.avatar ?: knownAvatar)
+                        if (profile.posts.isNotEmpty()) {
+                            displayProfile(profile)
+                            return@launch
+                        }
+                        // Instagram can render the profile header before its first grid of posts.
+                        emptyProfile = profile
+                    }
+                    SharedContent.LoginRequired -> {
+                        if (loginHints >= LOGIN_HINT_ATTEMPTS) {
+                            fail(ShareIssue.Login)
+                            return@launch
+                        }
+                    }
+                    SharedContent.Unsupported -> {
+                        finishResolution(partial, requested)
+                        return@launch
+                    }
+                    SharedContent.Pending -> Unit
+                }
+                delay(250)
+            }
+            val profile = emptyProfile
+            if (profile != null && partial == null) displayProfile(profile) else finishResolution(partial, requested)
+        }
+    }
+
+    private fun displayProfile(profile: SharedContent.Profile) {
+        loadedUrl = "${InstagramUrlPolicy.HOME}${profile.username}/"
+        _state.update { current ->
+            val knownAvatar = current.profile
+                ?.takeIf { it.username.equals(profile.username, ignoreCase = true) }
+                ?.avatar
+            current.copy(
+                profile = profile.copy(avatar = profile.avatar ?: knownAvatar),
+                selectedPost = profile.posts.firstOrNull(),
+                loading = false,
+            )
+        }
+    }
+
+    private fun finishResolution(partial: SharedContent.Media?, requested: Destination) {
+        if (partial != null) display(partial, requested) else fail(ShareIssue.NotAvailable)
+    }
+
+    private fun display(content: SharedContent.Media, requested: Destination) {
+        _state.update {
+            if (requested == Destination.Stories) {
+                it.copy(stories = content, selectedStory = content.selectedIndex, loading = false)
+            } else {
+                it.copy(media = content, selectedIndex = content.selectedIndex, loading = false)
+            }
+        }
+        showSelectedDownload()
+    }
+
+    private fun fail(issue: ShareIssue) {
+        _state.update { it.copy(loading = false, issue = issue) }
+    }
+
+    private fun fileKey(): String? {
+        val asset = _state.value.selectedMedia ?: return null
+        return "$target|${asset.id}"
+    }
+
+    private fun showSelectedDownload() {
+        val shown = if (fileKey() == selectedFile) lastDownload else DownloadUiState.Idle
+        _state.update { it.copy(download = shown) }
+    }
+
+    private companion object {
+        const val ROOT = "shareRoot"
+        const val MAX_POSTS = 160
+        const val RESOLUTION_ATTEMPTS = 36
+        const val PARTIAL_WAIT_ATTEMPTS = 4
+        const val LOGIN_HINT_ATTEMPTS = 4
+        const val LOGIN_ATTEMPTS = 1_200
+        const val PAGINATION_ATTEMPTS = 12
+        val RESOLVED_LINKS = setOf(
+            InstagramLinkKind.Post, InstagramLinkKind.Reel, InstagramLinkKind.Profile,
+            InstagramLinkKind.Story, InstagramLinkKind.Highlight,
+        )
+    }
+}

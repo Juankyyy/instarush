@@ -4,6 +4,7 @@ import com.instarush.domain.error.AppError
 import com.instarush.domain.model.BrowserSnapshot
 import com.instarush.domain.model.DetectionResult
 import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.VisibleRegion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,13 @@ interface BrowserPort {
 /** Detector DOM bajo demanda: reconfirma en fresco contra la página actual. */
 interface MediaDetectorPort {
     suspend fun detect(): DetectionResult
+}
+
+interface SharedPagePort {
+    val snapshot: BrowserSnapshot
+    fun load(url: String)
+    fun goBack(): Boolean
+    suspend fun inspect(target: String, allStories: Boolean = false, morePosts: Boolean = false): SharedContent
 }
 
 /** Borrado completo de sesión y datos de navegación. true = borrado completo. */

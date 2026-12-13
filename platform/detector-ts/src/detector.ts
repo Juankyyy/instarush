@@ -234,9 +234,16 @@ export type DetectPayload = { diagnostics?: ReturnType<typeof viewportDiagnostic
     }
 );
 
-export function detectVisible(includeDiagnostics = false): DetectPayload {
+export function loginFormVisible(): boolean {
   const passwords = Array.from(document.querySelectorAll('input[type="password"]')) as HTMLInputElement[];
-  if (passwords.some((input) => visibleRect(input))) {
+  return passwords.some((input) => visibleRect(input) !== null);
+}
+
+export function detectVisible(
+  includeDiagnostics = false,
+  onSelection?: (element: HTMLImageElement | HTMLVideoElement) => void,
+): DetectPayload {
+  if (loginFormVisible()) {
     return { page, status: "login" };
   }
 
@@ -298,6 +305,7 @@ export function detectVisible(includeDiagnostics = false): DetectPayload {
   }
 
   const diagnostics = rejections && viewportDiagnostics(elements, prelims, selected, attempts, rejections);
+  onSelection?.(selected.element);
   const onlyVisibleVideo = candidates.filter((item) => item.video).length === 1;
   // Count every video in scope for the permalink fallback, including players
   // excluded by ranking or clipping. A modal can display a different item.

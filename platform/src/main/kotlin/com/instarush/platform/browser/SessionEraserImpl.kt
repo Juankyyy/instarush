@@ -7,11 +7,17 @@ import com.instarush.domain.port.SessionEraserPort
 class SessionEraserImpl(
     private val controller: BrowserController,
     private val logger: AppLogger,
+    private val onErase: (started: Boolean) -> Unit,
 ) : SessionEraserPort {
 
     override suspend fun erase(): Boolean {
-        val complete = controller.eraseSession()
-        logger.event("session.erase", attributes = mapOf("complete" to complete.toString()))
-        return complete
+        onErase(true)
+        return try {
+            val complete = controller.eraseSession()
+            logger.event("session.erase", attributes = mapOf("complete" to complete.toString()))
+            complete
+        } finally {
+            onErase(false)
+        }
     }
 }

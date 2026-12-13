@@ -33,7 +33,8 @@ it on an Android 10+ device.
 
 | Feature | What you get |
 |---|---|
-| **In-app Instagram** | Open Instagram inside InstaRush instead of jumping to the browser. Share to InstaRush from Instagram, paste a link, or tap **Abrir Instagram** (Open Instagram) and browse from there. |
+| **Quick download** | Use **Share → InstaRush** to open a floating window over Instagram. Save a photo, reel or story in one tap, choose an item from a carousel, or browse a profile's photo, active stories and posts. |
+| **In-app Instagram** | Open InstaRush from its icon to paste a link or tap **Abrir Instagram** (Open Instagram) and browse from there. |
 | **Desktop view** | If Instagram's mobile login flow does not load, tap **Ordenador** in the top bar to reload the current page with a desktop user-agent; tap **Móvil** to switch back. |
 | **Save what's on screen** | Leave the media you want visible in the home feed or open its post, reel, story or highlight. Tap **Detectar archivo** (Detect file), then confirm with **Guardar** (Save). In a carousel or highlight, slide to the exact item first. |
 | **Video playback files** | When Instagram's player data identifies the visible video, InstaRush can save a progressive MP4 or join separate video and audio tracks into one MP4 without re-encoding. |
@@ -43,18 +44,20 @@ it on an Android 10+ device.
 
 ## How it works
 
-1. From Instagram, use **Share → InstaRush**, paste the link in the app, or
-   tap **Abrir Instagram** and navigate from there. For a profile, open its
-   post, story or highlight first.
-2. If Instagram asks for authentication, go to **Cuenta → Iniciar sesión**.
-   The form is Instagram's own and the session stays in the browser
-   integrated in the phone. **Cuenta → Reabrir último enlace** lets you
-   resume the content.
-3. Leave the media you want visible in the home feed or open its post,
-   reel, active story or highlight. In a carousel or highlight, navigate
-   to the exact item.
-4. Tap **Detectar archivo** and confirm with **Guardar**. **Ver archivo**
-    opens the last saved file.
+From Instagram, use **Share → InstaRush**. Swipe a carousel or tap a
+thumbnail, then tap **Descargar selección**. For a shared profile, choose
+**Foto de perfil**, **Historias** or **Publicaciones**. Photo, video and
+story downloads go straight to the InstaRush album. If the window can't
+load all the content, use **Abrir en el navegador**. If no posts appear
+after loading a profile, you can also tap **Reintentar**.
+
+The window and the in-app browser share the same InstaRush login. If
+Instagram requires authentication, use **Iniciar sesión** in the window or
+**Cuenta → Iniciar sesión** in the browser. Both show Instagram's own form.
+
+To save while browsing in InstaRush, open the post, reel, carousel, story
+or highlight, leave the file you want on screen, then tap
+**Detectar archivo → Guardar**. **Ver archivo** opens the last saved file.
 
 InstaRush corrects the story viewer's height when an embedded WebView
 collapses it and clips the close button and the top of the story.

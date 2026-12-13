@@ -1,9 +1,11 @@
 import { detectVisible, type DetectPayload } from "./detector.ts";
 import { postDetectResult } from "./bridge.ts";
+import { resolveSharedPage } from "./quick-share.ts";
 
 declare global {
   interface Window {
     __instaRushDetect?: (requestId: string, includeDiagnostics?: boolean) => DetectPayload | undefined;
+    __instaRushResolveShare?: typeof resolveSharedPage;
   }
 }
 
@@ -17,3 +19,4 @@ window.__instaRushDetect = (requestId: string, includeDiagnostics = false): Dete
   if (postDetectResult(requestId, payload)) return undefined;
   return payload;
 };
+if (window.__instaRushQuickShareEnabled === true) window.__instaRushResolveShare = resolveSharedPage;
