@@ -194,19 +194,45 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun `sign in from account sheet loads login and closes sheet`() = runTest(testDispatcher) {
+    fun `sign in from settings loads login and returns to the browser`() = runTest(testDispatcher) {
         val h = Harness()
         advanceUntilIdle()
-        h.viewModel.onAccountPressed()
-        assertTrue(h.viewModel.uiState.value.accountOpen)
+        h.viewModel.onSettingsPressed()
+        assertTrue(h.viewModel.uiState.value.settingsOpen)
         h.viewModel.onSignInPressed()
         advanceUntilIdle()
-        assertFalse(h.viewModel.uiState.value.accountOpen)
+        assertFalse(h.viewModel.uiState.value.settingsOpen)
         assertEquals(listOf("https://www.instagram.com/accounts/login/"), h.browser.loaded)
         assertEquals(
             com.instarush.domain.model.BrowserPhase.Browsing,
             h.viewModel.uiState.value.phase,
         )
+    }
+
+    @Test
+    fun `dismissing the erase confirmation and settings does not navigate or reload`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+        h.viewModel.onOpenInstagramHome()
+        advanceUntilIdle()
+
+        h.viewModel.onSettingsPressed()
+        assertFalse(h.viewModel.uiState.value.detectEnabled)
+        h.viewModel.onDetectPressed()
+        h.viewModel.onOpenLink("https://www.instagram.com/p/ABC123/")
+        h.viewModel.onSignOutPressed()
+        assertTrue(h.viewModel.uiState.value.confirmClearOpen)
+        h.viewModel.onDismissSignOut()
+        assertFalse(h.viewModel.uiState.value.confirmClearOpen)
+        assertTrue(h.viewModel.uiState.value.settingsOpen)
+
+        h.viewModel.onDismissSettings()
+        advanceUntilIdle()
+        assertFalse(h.viewModel.uiState.value.settingsOpen)
+        assertTrue(h.viewModel.uiState.value.detectEnabled)
+        assertEquals(0, h.detector.calls)
+        assertEquals(listOf("https://www.instagram.com/"), h.browser.loaded)
+        assertEquals(0, h.browser.reloadCalls)
     }
 
     @Test
@@ -504,6 +530,33 @@ class BrowserViewModelTest {
         assertEquals(1, h.browser.goBackCalls)
         h.browser.backResult = false
         assertFalse(h.viewModel.onBackPressed())
+    }
+
+    @Test
+    fun `toolbar navigation requires a page and back also requires history`() = runTest(testDispatcher) {
+        val h = Harness()
+        advanceUntilIdle()
+
+        h.viewModel.onReloadPressed()
+        assertEquals(0, h.browser.reloadCalls)
+
+        h.viewModel.onOpenInstagramHome()
+        advanceUntilIdle()
+        h.viewModel.onPageBackPressed()
+        h.viewModel.onReloadPressed()
+        assertEquals(0, h.browser.goBackCalls)
+        assertEquals(1, h.browser.reloadCalls)
+
+        h.browser.emit(h.browser.snapshot.value.copy(canGoBack = true))
+        advanceUntilIdle()
+        h.viewModel.onPageBackPressed()
+        assertEquals(1, h.browser.goBackCalls)
+
+        h.viewModel.onSettingsPressed()
+        h.viewModel.onPageBackPressed()
+        h.viewModel.onReloadPressed()
+        assertEquals(1, h.browser.goBackCalls)
+        assertEquals(1, h.browser.reloadCalls)
     }
 
     @Test

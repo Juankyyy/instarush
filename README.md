@@ -55,34 +55,38 @@ any tab. In **Destacadas** (Highlights), open a collection, pick a photo or vide
 
 ### From inside InstaRush
 
-1. Tap **Abrir Instagram** (Open Instagram), or paste an Instagram link and tap **Abrir** (Open).
+1. Tap **Abrir Instagram** (Open Instagram), or paste an Instagram link and press **Go** or **Enter**
+   on the keyboard.
 2. Leave the photo or video you want on screen. If you're in a carousel or a highlight, go to the
    exact item first.
 3. Tap **Detectar archivo** (Detect file), then **Guardar** (Save).
 
 Find your downloads in the **InstaRush** album in your gallery (`DCIM/InstaRush`). In the browser,
-**Ver archivo** (View file) opens the last saved file. Only save content you own or have permission to save.
+**Ver archivo** (View file) opens the last saved file. The gear opens **Ajustes** (Settings), where
+you can reopen your last link and manage your Instagram session. Next to the gear, **Atrás** (Back)
+returns to the previous page when available, and **Recargar** (Reload) refreshes the current page.
+Only save content you own or have permission to save.
 
 ## Troubleshooting
 
 - **Instagram asks you to sign in.** Tap **Iniciar sesión** (Sign in) in the download window or
-  **Cuenta → Iniciar sesión** in the browser. Both use Instagram's sign-in page and share a session
-  that stays on your device. If the page won't load in the browser, try **Ordenador** (Desktop);
-  **Móvil** switches back.
+  **Ajustes → Iniciar sesión** in the browser. Both use Instagram's sign-in page and share a session
+  that stays on your device. If the page won't load in the browser, turn on **Vista de ordenador**
+  (Desktop view) in **Ajustes**. Turn it off to return to mobile view.
 - **The download window can't load the content.** Tap **Reintentar** (Retry) if available, or
   **Abrir en el navegador** (Open in browser) to try saving it from there.
 - **The browser can't find or save a video.** Wait for it to load, check that your account can view it,
   and try again with the video still on screen. Some videos aren't available in a format InstaRush can save.
 - **A download fails.** Check your connection and free space. Each download is limited to 512 MB.
   If Instagram says you're trying too often, try again later.
-- **You want to sign out.** Choose **Cuenta → Borrar sesión local** (Clear local session). Your saved
+- **You want to sign out.** Choose **Ajustes → Borrar sesión local** (Clear local session). Your saved
   files stay in the gallery. If InstaRush reports that some browsing data remains, update
   Android System WebView or clear InstaRush's storage in Android Settings.
 
 ## Architecture
 
 ```text
-app/                   Compose (Material 3) UI, browser screen, account menu
+app/                   Compose (Material 3) UI, browser and settings screens
 domain/                pure Kotlin logic, no Android
 platform/              WebView, download, gallery/MediaStore, MP4 mux
 platform/detector-ts/  TypeScript detector, bundled with esbuild into assets

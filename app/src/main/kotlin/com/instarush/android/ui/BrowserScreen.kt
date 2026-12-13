@@ -2,33 +2,42 @@ package com.instarush.android.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,17 +47,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,14 +77,7 @@ import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.port.DownloadUiState
 import com.instarush.platform.BrowserSession
-import android.graphics.BitmapFactory
 
-/**
- * Pantalla única: bienvenida y navegador son estado, no destinos. Compose
- * solo consume UiState y BrowserSession (para envolver la WebView); no
- * conoce WebView, OkHttp ni MediaStore.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(
     viewModel: BrowserViewModel,
@@ -76,7 +87,6 @@ fun BrowserScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by holder.sessionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(viewModel) {
         viewModel.effectFlow.collect { effect ->
@@ -94,177 +104,53 @@ fun BrowserScreen(
         }
     }
 
-    BackHandler(enabled = state.phase == BrowserPhase.Browsing) {
-        if (!viewModel.onBackPressed()) {
+    BackHandler(enabled = state.settingsOpen || state.phase == BrowserPhase.Browsing) {
+        if (state.settingsOpen) {
+            viewModel.onDismissSettings()
+        } else if (!viewModel.onBackPressed()) {
             (context as? Activity)?.finish()
         }
     }
 
-    // imePadding es el mecanismo único de teclado en edge-to-edge; el
-    // adjustResize del manifest no añade un segundo desplazamiento en los
-    // niveles soportados (a verificar visualmente en emulador, Step 8).
-    // Surface raíz: aporta fondo Y color de contenido (onBackground).
-    // Sin él, en modo claro la ventana XML (#101510) se transparentaba tras
-    // el Column, y en oscuro los textos heredaban el negro por defecto
-    // (ambos vistos en capturas del emulador).
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .imePadding(),
-    ) {
-        // Barra superior: identidad + Vista ordenador/móvil + Cuenta.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 12.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-            )
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 10.dp),
-            )
-            TextButton(
-                onClick = viewModel::onToggleDesktopMode,
-                enabled = state.phase == BrowserPhase.Browsing && !state.clearing,
-            ) {
-                Text(
-                    stringResource(
-                        if (state.desktopMode) R.string.mobile_mode else R.string.desktop_mode,
-                    ),
-                )
-            }
-            TextButton(
-                onClick = viewModel::onAccountPressed,
-                enabled = !state.clearing,
-            ) {
-                Text(stringResource(R.string.account))
-            }
-        }
-
-        // Barra de direcciones.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = state.addressText,
-                onValueChange = viewModel::onAddressChanged,
-                modifier = Modifier.weight(1f),
-                label = { Text(stringResource(R.string.link_hint)) },
-                placeholder = { Text(stringResource(R.string.link_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(
-                    onGo = {
-                        if (!state.clearing) {
-                            viewModel.onOpenLink(state.addressText)
-                        }
-                        keyboard?.hide()
-                    },
-                ),
-            )
-            TextButton(
-                onClick = {
-                    viewModel.onOpenLink(state.addressText)
-                    keyboard?.hide()
-                },
-                enabled = state.addressText.isNotBlank() && !state.clearing,
-            ) {
-                Text(stringResource(R.string.open_link))
-            }
-        }
-
-        if (state.isLoading || state.phase == BrowserPhase.ClearingSession) {
-            LinearProgressIndicator(
-                progress = { state.progress },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        // Contenido: bienvenida o WebView.
         Box(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .imePadding(),
         ) {
-            when (state.phase) {
-                BrowserPhase.Welcome -> WelcomeContent(
-                    onOpenInstagram = viewModel::onOpenInstagramHome,
-                )
-                BrowserPhase.Browsing, BrowserPhase.ClearingSession -> {
-                    val currentSession = session
-                    if (currentSession != null) {
-                        WebViewHost(session = currentSession, modifier = Modifier.fillMaxSize())
-                    } else {
-                        WelcomeContent(onOpenInstagram = viewModel::onOpenInstagramHome)
-                    }
-                    if (state.phase == BrowserPhase.ClearingSession) {
-                        Text(
-                            text = stringResource(R.string.clearing_session),
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(24.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
+            val browserAccessibility = if (state.settingsOpen) {
+                Modifier.clearAndSetSemantics { hideFromAccessibility() }
+            } else {
+                Modifier
             }
-        }
-
-        // Barra de estado y acciones.
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
-                Text(
-                    text = stringResource(state.displayedMessage.toStringRes()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+            BrowserContent(
+                state = state,
+                session = session,
+                viewModel = viewModel,
+                modifier = Modifier.fillMaxSize().then(browserAccessibility).layout { measurable, constraints ->
+                    // Keep the browser measured and mounted, but remove it from hit testing and focus traversal.
+                    val browser = measurable.measure(constraints)
+                    layout(browser.width, browser.height) {
+                        if (!state.settingsOpen) browser.placeRelative(0, 0)
+                    }
+                },
+            )
+            if (state.settingsOpen) {
+                SettingsScreen(
+                    state = state,
+                    onBack = viewModel::onDismissSettings,
+                    onDesktopMode = viewModel::onToggleDesktopMode,
+                    onReopen = viewModel::onReopenLastPressed,
+                    onSignIn = viewModel::onSignInPressed,
+                    onSignOut = viewModel::onSignOutPressed,
                 )
-                DownloadProgressLine(state = state)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (state.lastSavedUri != null) {
-                        TextButton(onClick = viewModel::onViewSavedFile) {
-                            Text(stringResource(R.string.view_file))
-                        }
-                    }
-                    if (state.isDownloading) {
-                        TextButton(onClick = viewModel::onCancelDownload) {
-                            Text(stringResource(R.string.cancel_download))
-                        }
-                    } else if (state.phase == BrowserPhase.Browsing) {
-                        Button(
-                            onClick = viewModel::onDetectPressed,
-                            enabled = state.detectEnabled,
-                        ) {
-                            Text(stringResource(R.string.detect))
-                        }
-                    }
-                }
             }
         }
     }
-    } // Surface raíz
 
     state.candidate?.let { candidate ->
         ConfirmSaveDialog(
@@ -275,29 +161,195 @@ fun BrowserScreen(
         )
     }
 
-    if (state.accountOpen) {
-        AccountSheet(
-            hasLastLink = state.lastLink != null,
-            onSignIn = viewModel::onSignInPressed,
-            onReopen = viewModel::onReopenLastPressed,
-            onSignOut = viewModel::onSignOutPressed,
-            onDismiss = viewModel::onDismissAccount,
-        )
-    }
-
     if (state.confirmClearOpen) {
         AlertDialog(
             onDismissRequest = viewModel::onDismissSignOut,
             title = { Text(stringResource(R.string.sign_out)) },
             text = { Text(stringResource(R.string.sign_out_body)) },
             confirmButton = {
-                Button(onClick = viewModel::onConfirmSignOut) {
-                    Text(stringResource(R.string.clear))
+                TextButton(onClick = viewModel::onConfirmSignOut) {
+                    Text(stringResource(R.string.clear), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::onDismissSignOut) {
-                    Text(stringResource(R.string.cancel))
+                TextButton(onClick = viewModel::onDismissSignOut) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BrowserContent(
+    state: BrowserUiState,
+    session: BrowserSession?,
+    viewModel: BrowserViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val dismissEditor: () -> Unit = {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+    val openSettings = {
+        dismissEditor()
+        viewModel.onSettingsPressed()
+    }
+    val openLink = {
+        viewModel.onOpenLink(state.addressText)
+        dismissEditor()
+    }
+    val browserInteractive = !state.settingsOpen && !state.clearing
+    val settingsEnabled = browserInteractive && !state.detecting && state.candidate == null
+
+    Column(modifier = modifier) {
+        if (state.phase == BrowserPhase.Welcome) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                )
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
+                SettingsButton(onClick = openSettings, enabled = settingsEnabled)
+            }
+            WelcomeContent(
+                state = state,
+                onOpenInstagram = viewModel::onOpenInstagramHome,
+                onAddressChanged = viewModel::onAddressChanged,
+                onOpenLink = openLink,
+                onViewSaved = viewModel::onViewSavedFile,
+                enabled = browserInteractive,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Box {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AddressBar(
+                        text = state.addressText,
+                        enabled = browserInteractive,
+                        onChange = viewModel::onAddressChanged,
+                        onOpen = openLink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.phase == BrowserPhase.Browsing && state.url != null) {
+                        IconButton(
+                            onClick = {
+                                dismissEditor()
+                                viewModel.onPageBackPressed()
+                            },
+                            enabled = state.pageNavigationEnabled && state.canGoBack,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.browser_back),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                dismissEditor()
+                                viewModel.onReloadPressed()
+                            },
+                            enabled = state.pageNavigationEnabled,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_reload),
+                                contentDescription = stringResource(R.string.reload_page),
+                            )
+                        }
+                    }
+                    SettingsButton(onClick = openSettings, enabled = settingsEnabled)
+                }
+                if (state.isLoading) {
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                    )
+                }
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (session != null) {
+                    AndroidView(
+                        factory = { session.controller.webView },
+                        update = { webView ->
+                            if (state.settingsOpen) {
+                                webView.clearFocus()
+                                webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                webView.visibility = View.INVISIBLE
+                            } else {
+                                webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                                webView.visibility = View.VISIBLE
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            // Let editing use the available space. Only detect once the keyboard has left the viewport.
+            if (!imeVisible || state.clearing || state.detecting || state.candidate != null) {
+                BrowserActions(
+                    state = state,
+                    onDetect = viewModel::onDetectPressed,
+                    onCancel = viewModel::onCancelDownload,
+                    onViewSaved = viewModel::onViewSavedFile,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsButton(onClick: () -> Unit, enabled: Boolean) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(
+            painter = painterResource(R.drawable.ic_settings),
+            contentDescription = stringResource(R.string.settings),
+        )
+    }
+}
+
+@Composable
+private fun AddressBar(
+    text: String,
+    enabled: Boolean,
+    onChange: (String) -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hint = stringResource(R.string.link_hint)
+    val canOpen = enabled && text.isNotBlank()
+    Surface(modifier = modifier, color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp)) {
+        BasicTextField(
+            value = text,
+            onValueChange = onChange,
+            enabled = enabled,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { if (canOpen) onOpen() }),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+            decorationBox = { field ->
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (text.isEmpty()) {
+                        Text(hint, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    field()
                 }
             },
         )
@@ -305,38 +357,135 @@ fun BrowserScreen(
 }
 
 @Composable
-private fun WebViewHost(session: BrowserSession, modifier: Modifier = Modifier) {
-    // Único uso de AndroidView: envolver la WebView creada por la Activity.
-    AndroidView(factory = { session.controller.webView }, modifier = modifier)
+private fun WelcomeContent(
+    state: BrowserUiState,
+    onOpenInstagram: () -> Unit,
+    onAddressChanged: (String) -> Unit,
+    onOpenLink: () -> Unit,
+    onViewSaved: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Surface(
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = null,
+                            modifier = Modifier.padding(10.dp).size(24.dp),
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.start_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(stringResource(R.string.start_body), style = MaterialTheme.typography.bodyLarge)
+                    Button(onClick = onOpenInstagram, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.open_instagram))
+                    }
+                }
+            }
+            AddressBar(
+                text = state.addressText,
+                enabled = enabled,
+                onChange = onAddressChanged,
+                onOpen = onOpenLink,
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(top = 16.dp),
+            )
+            Column(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(top = 8.dp)) {
+                StatusMessage(state.displayedMessage)
+                if (state.lastSavedUri != null) {
+                    TextButton(onClick = onViewSaved, enabled = enabled) { Text(stringResource(R.string.view_file)) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BrowserActions(
+    state: BrowserUiState,
+    onDetect: () -> Unit,
+    onCancel: () -> Unit,
+    onViewSaved: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        // Keep the viewport stable until detection and preview capture have finished.
+        val message = if (state.detecting || state.candidate != null) {
+            state.detectionStartMessage ?: state.displayedMessage
+        } else {
+            state.displayedMessage
+        }
+        StatusMessage(message)
+        DownloadProgressLine(state = state)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            if (state.lastSavedUri != null && !state.clearing) {
+                TextButton(onClick = onViewSaved, enabled = !state.settingsOpen) {
+                    Text(stringResource(R.string.view_file))
+                }
+            }
+            if (state.isDownloading && !state.clearing) {
+                TextButton(onClick = onCancel, enabled = !state.settingsOpen) {
+                    Text(stringResource(R.string.cancel_download))
+                }
+            } else if (state.phase == BrowserPhase.Browsing) {
+                val detectingLabel = stringResource(R.string.detecting)
+                Box {
+                    Button(
+                        onClick = onDetect,
+                        enabled = state.detectEnabled,
+                        modifier = Modifier.semantics {
+                            if (state.detecting) {
+                                stateDescription = detectingLabel
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.detect))
+                    }
+                    if (state.detecting) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.align(Alignment.BottomCenter).size(width = 32.dp, height = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun WelcomeContent(onOpenInstagram: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = stringResource(R.string.start_title),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = stringResource(R.string.start_body),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        Button(
-            onClick = onOpenInstagram,
-            modifier = Modifier.padding(top = 20.dp),
-        ) {
-            Text(stringResource(R.string.open_instagram))
-        }
-    }
+private fun StatusMessage(message: UiMessage) {
+    if (message == UiMessage.Initial || message == UiMessage.VisibleReady || message == UiMessage.Loading) return
+    Text(
+        text = stringResource(message.toStringRes()),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable
@@ -385,16 +534,17 @@ private fun ConfirmSaveDialog(
             )
         },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 if (previewBitmap != null) {
                     Image(
                         bitmap = previewBitmap.asImageBitmap(),
                         contentDescription = stringResource(R.string.preview_description),
-                        contentScale = ContentScale.FillWidth,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = 12.dp)
                             .heightIn(max = 210.dp)
-                            .padding(bottom = 12.dp),
+                            .aspectRatio(previewBitmap.width.toFloat() / previewBitmap.height),
                     )
                 }
                 if (candidate.width > 0 && candidate.height > 0) {
@@ -419,41 +569,4 @@ private fun ConfirmSaveDialog(
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AccountSheet(
-    hasLastLink: Boolean,
-    onSignIn: () -> Unit,
-    onReopen: () -> Unit,
-    onSignOut: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.account),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            TextButton(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.sign_in), modifier = Modifier.fillMaxWidth())
-            }
-            if (hasLastLink) {
-                TextButton(onClick = onReopen, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.reopen), modifier = Modifier.fillMaxWidth())
-                }
-            }
-            TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.sign_out), modifier = Modifier.fillMaxWidth())
-            }
-        }
-    }
 }
