@@ -31,7 +31,7 @@ If the badge doesn't open Obtainium, use **Add App** and paste `https://github.c
 ### Install manually from GitHub
 
 1. On your Android device, open the [latest release on GitHub](https://github.com/Juankyyy/instarush/releases/latest).
-2. Under **Assets**, download the file ending in `.apk` (for example, `instarush-v0.2.6.apk`).
+2. Under **Assets**, download the file ending in `.apk`.
 3. Open the downloaded APK and follow Android's prompts. If Android asks, allow installations from the app
    you're opening the APK with, then return to the installer.
 
@@ -47,11 +47,10 @@ open the new APK the same way; Android requires it to be signed with the same ke
    or tap its thumbnail.
 3. Tap **Descargar** (Download), or **Descargar selección** (Download selection) for a carousel.
 
-From a shared profile, open **Historias** (Stories) or **Publicaciones** (Posts). In the development
-version, tap **foto de perfil** (Profile photo) next to **@username** to save the profile photo from
-any tab. In **Destacadas** (Highlights), open a collection, pick a photo or video, and tap
-**Descargar selección**. In `v0.2.6`, use the **Foto de perfil** tab to save the profile photo;
-**Destacadas** is not available in that release.
+From a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
+**Publicaciones** (Posts). In **Destacadas**, open a collection, pick a photo or video, and tap
+**Descargar selección**. Tap **foto de perfil** (Profile photo) next to **@username** to save the
+profile photo from any tab.
 
 ### From inside InstaRush
 
