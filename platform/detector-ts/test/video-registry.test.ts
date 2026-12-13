@@ -156,6 +156,7 @@ function detectInPage(
     MutationObserver: class { observe() {} },
     XMLHttpRequest: class { send() {} },
     DOMParser: class { parseFromString = parseManifest },
+    atob,
     URL,
     URLSearchParams,
   };
@@ -573,12 +574,32 @@ test("Detectar archivo resolves separate tracks when a highlight player exposes 
   };
   const scope = { querySelectorAll: () => [player] };
   const entries = [{ id: "highlight:999", items: [{ pk: "301", dash_info: { video_dash_manifest: "<MPD/>" } }] }];
-  const result = detectInPage("/stories/highlights/999/", scope, () => [player], entries, false, true, parseManifest);
-  assert.equal(result.status, "ready");
-  assert.equal(result.kind, "video");
-  assert.equal(result.url, firstVideo);
-  assert.equal(result.audioUrl, audioUrl);
-  assert.equal(result.diagnostics.highlight.lookup, "position");
+  for (const path of ["/stories/highlights/999/", "/s/aGlnaGxpZ2h0Ojk5OQ/"]) {
+    const result = detectInPage(path, scope, () => [player], entries, false, true, parseManifest);
+    assert.equal(result.status, "ready");
+    assert.equal(result.kind, "video");
+    assert.equal(result.url, firstVideo);
+    assert.equal(result.audioUrl, audioUrl);
+    assert.equal(result.diagnostics.highlight.lookup, "position");
+  }
+});
+
+test("a short highlight cannot select an image from the landing page", () => {
+  const bounds = { left: 0, top: 0, right: 360, bottom: 640 };
+  const image = {
+    tagName: "IMG", currentSrc: itemPoster, getBoundingClientRect: () => bounds,
+    closest: () => null, naturalWidth: 360, naturalHeight: 640,
+  };
+  const scope = { querySelectorAll: () => [image] };
+  const path = "/s/aGlnaGxpZ2h0Ojk5OQ/";
+  assert.equal(detectInPage(path, scope, () => [image], []).status, "empty");
+
+  const storyImage = {
+    ...image,
+    parentElement: { ...makeHighlightProgress([24, 12, 0]), getBoundingClientRect: () => bounds },
+  };
+  const viewer = { querySelectorAll: () => [storyImage] };
+  assert.equal(detectInPage(path, viewer, () => [storyImage], []).url, itemPoster);
 });
 
 test("the detector uses the reel permalink only with one player and no visible dialog", () => {

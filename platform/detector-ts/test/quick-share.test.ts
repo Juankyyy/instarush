@@ -83,6 +83,25 @@ test("a shared story resolves its requested file even if the Instagram viewer ha
   assert.deepEqual(all.items.map(item => item.id), ["101", "102"]);
 });
 
+test("a short highlight resolves the shared item even when the page keeps its short URL", () => {
+  const metadata = new ShareMetadata(() => null);
+  for (const id of ["101", "102", "201"]) metadata.observe(photo(id));
+  const short = "/s/aGlnaGxpZ2h0OjQ1Ng%3D%3D/";
+  const source = {
+    ...registry(metadata),
+    highlightLists: (id: string) => id === "456" ? [["101", "102"]] : [["201"]],
+  };
+  for (const path of [short, "/stories/highlights/456/"]) {
+    setup(`${path}?story_media_id=102_42`, source);
+    const selected = resolveSharedPage(`${origin}${short}?story_media_id=101_42`);
+    if (!("items" in selected) || !selected.items) throw new Error("Missing highlight");
+    assert.equal(selected.kind, "highlight");
+    assert.equal(selected.items[0]?.id, "101");
+    assert.equal(resolveSharedPage(`${origin}${short}?story_media_id=201`).status, "pending");
+    assert.equal(resolveSharedPage(`${origin}/stories/highlights/999/?story_media_id=201`).status, "pending");
+  }
+});
+
 test("matching the active story disambiguates profile lists without reordering them", () => {
   const metadata = new ShareMetadata(() => null);
   ["101", "102", "103"].forEach(id => metadata.observe(photo(id)));

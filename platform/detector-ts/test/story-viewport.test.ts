@@ -59,6 +59,7 @@ function fixture(pathname: string, collapsed = true, position = "fixed") {
   runInNewContext(bootstrap, {
     window,
     location,
+    atob,
     document: { elementsFromPoint: () => [{ parentElement: root }] },
     HTMLElement: Root,
     MutationObserver: class {
@@ -87,7 +88,7 @@ function fixture(pathname: string, collapsed = true, position = "fixed") {
 }
 
 test("fits the collapsed story or highlight and follows WebView resizes", () => {
-  for (const path of ["/stories/some.user/123/", "/stories/highlights/456/"]) {
+  for (const path of ["/stories/some.user/123/", "/stories/highlights/456/", "/s/aGlnaGxpZ2h0OjQ1Ng%3D%3D/"]) {
     const page = fixture(path);
     assert.equal(page.top(), -370);
     page.paint();
@@ -118,6 +119,7 @@ test("leaves normal viewers and non-story routes alone", () => {
     fixture("/stories/some.user/123/", false),
     fixture("/stories/some.user/123/", true, "absolute"),
     fixture("/stories/highlights/"),
+    fixture("/s/AbC123/"),
     fixture("/reel/ABC/"),
   ]) {
     page.paint();

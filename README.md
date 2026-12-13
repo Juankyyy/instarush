@@ -46,6 +46,9 @@ story downloads go straight to the InstaRush album. If the window can't
 load all the content, use **Abrir en el navegador**. If no posts appear
 after loading a profile, you can also tap **Reintentar**.
 
+Shared highlights work even when Instagram keeps the short `/s/…` address.
+If the link identifies a specific story, the quick window selects that story.
+
 The window and the in-app browser share the same InstaRush login. If
 Instagram requires authentication, use **Iniciar sesión** in the window or
 **Cuenta → Iniciar sesión** in the browser. Both show Instagram's own form.

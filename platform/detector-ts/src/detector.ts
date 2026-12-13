@@ -1,4 +1,6 @@
 import { cdnUrl, progressiveUrl, type HighlightDiagnostics } from "./shared.ts";
+import { activeSegmentInfo } from "./story-registry.ts";
+import { highlightIdFromPath } from "./story-route.ts";
 
 /**
  * Detector DOM bajo demanda, en dos fases:
@@ -252,9 +254,10 @@ export function detectVisible(
   const dialogs = Array.from(document.querySelectorAll('[role="dialog"], dialog[open]')).filter(
     (el) => visibleRect(el) !== null,
   );
+  const shortHighlight = location.pathname.startsWith("/s/") && !!highlightIdFromPath(location.pathname);
   const scope: Element =
     dialogs[dialogs.length - 1] ??
-    (location.pathname.startsWith("/stories/")
+    (shortHighlight || location.pathname.startsWith("/stories/")
       ? document.body
       : (document.querySelector("main, [role=main]") ?? document.body));
 
@@ -302,6 +305,12 @@ export function detectVisible(
       return area(overlap) >= area(item.rect) * 0.8;
     });
     if (video) selected = video;
+  }
+
+  // A short link can render a landing page before Instagram mounts the viewer.
+  if (shortHighlight && (activeSegmentInfo(selected.element, true)?.index ?? -1) < 0) {
+    const diagnostics = rejections && viewportDiagnostics(elements, prelims, undefined, attempts, rejections);
+    return { page, status: "empty", diagnostics };
   }
 
   const diagnostics = rejections && viewportDiagnostics(elements, prelims, selected, attempts, rejections);

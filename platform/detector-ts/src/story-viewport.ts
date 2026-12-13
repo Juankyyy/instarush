@@ -1,4 +1,5 @@
-const STORY_VIEWER = /^\/stories\/(?:highlights\/\d+|(?!highlights(?:\/|$))[A-Za-z0-9_.]{1,30}(?:\/\d+)?)\/?$/;
+import { isStoryViewerPath } from "./story-route.ts";
+
 const TOLERANCE = 2;
 
 interface HeightOverride {
@@ -71,7 +72,7 @@ export function installStoryViewportFix(): void {
 
   function reconcile(): void {
     frame = null;
-    if (!STORY_VIEWER.test(location.pathname)) {
+    if (!isStoryViewerPath(location.pathname)) {
       update();
       return;
     }
@@ -105,7 +106,7 @@ export function installStoryViewportFix(): void {
   }
 
   function update(): void {
-    if (STORY_VIEWER.test(location.pathname)) {
+    if (isStoryViewerPath(location.pathname)) {
       if (!observer) {
         observer = new MutationObserver(schedule);
         observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "class"] });

@@ -1,6 +1,7 @@
 import { cdnUrl, mediaId, progressiveUrl, type HighlightDiagnostics, type StoryEntry, type StorySource } from "./shared.ts";
 import { mp4Tracks } from "./manifest.ts";
 import { ShareMetadata } from "./share-metadata.ts";
+import { highlightIdFromPath } from "./story-route.ts";
 
 /**
  * Passive registry for video metadata already loaded by the page. It observes
@@ -15,7 +16,6 @@ const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
 const POST_PERMALINK = /^\/(?!stories\/)(?:[A-Za-z0-9_.]{1,30}\/)?(p|reel)\/([A-Za-z0-9_-]{1,64})\/?$/;
 const FEED_ARTICLE = "article, [role=article]";
 const STORY_ROUTE = /^\/stories\/(?!highlights(?:\/|$))([\w.]{1,30})(?:\/(\d+))?\/?$/;
-const HIGHLIGHT_ROUTE = /^\/stories\/highlights\/(\d+)\/?$/;
 const MAX_CAROUSEL_ITEMS = 20;
 const MAX_STORY_ITEMS = 64;
 
@@ -85,7 +85,7 @@ function rememberCarousel(item: JsonObject, id: string): void {
 }
 
 function currentHighlightId(): string | undefined {
-  return location.pathname.match(HIGHLIGHT_ROUTE)?.[1];
+  return highlightIdFromPath(location.pathname);
 }
 
 function videoManifest(item: JsonObject): unknown {
@@ -589,8 +589,8 @@ function activeEntry(
 ): StoryEntry | null {
   const route = location.pathname.match(STORY_ROUTE);
   const routeId = route?.[2];
-  const inStory = location.pathname.startsWith("/stories/");
   const collectionId = currentHighlightId();
+  const inStory = !!collectionId || location.pathname.startsWith("/stories/");
   const target = video.closest(inStory ? "[data-media-id], [data-story-id]" : "[data-media-id]");
   const elementId = target
     ? mediaId(target.getAttribute("data-media-id") ?? target.getAttribute("data-story-id"))

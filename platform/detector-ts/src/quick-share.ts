@@ -2,6 +2,7 @@ import { detectVisible, loginFormVisible } from "./detector.ts";
 import { activeSegmentInfo, permalinkSlideIndex, timestampShortcode, type QuickShareRegistry } from "./story-registry.ts";
 import { POST_ROUTE, STORY_ROUTE, sharedSlideIndex, type ShareAsset, type SharePost } from "./share-metadata.ts";
 import { mediaId, progressiveUrl } from "./shared.ts";
+import { highlightIdFromPath } from "./story-route.ts";
 
 type Selection = { asset: ShareAsset; element: HTMLImageElement | HTMLVideoElement };
 type Kind = "post" | "reel" | "story" | "highlight" | "carousel" | "stories";
@@ -120,9 +121,9 @@ export function activeStoryOrder(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function story(target: URL, route: RegExpMatchArray, allStories: boolean, registry?: QuickShareRegistry): ShareResolution {
-  const [, name, routeId] = route;
-  const owner = name.toLowerCase();
+function story(
+  target: URL, owner: string, routeId: string | undefined, allStories: boolean, registry?: QuickShareRegistry,
+): ShareResolution {
   const highlight = owner === "highlights";
   if (highlight && !routeId) return { status: "unsupported" };
   const targetRoute = target.pathname.match(STORY_ROUTE);
@@ -229,15 +230,21 @@ export function resolveSharedPage(
   const resolved = (): ShareResolution => {
     if (loginFormVisible()) return { status: "login" };
     const registry = window.__instaRushShareRegistry?.();
-    const isRedirect = /^\/(?:s|share)\//.test(target.pathname);
+    const targetHighlight = highlightIdFromPath(target.pathname);
+    const currentHighlight = highlightIdFromPath(currentRoute);
+    const isRedirect = !targetHighlight && /^\/(?:s|share)\//.test(target.pathname);
     const post = currentRoute.match(POST_ROUTE);
     const storyRoute = currentRoute.match(STORY_ROUTE);
     const targetStory = target.pathname.match(STORY_ROUTE);
     const targetPost = target.pathname.match(POST_ROUTE);
     if (post && (isRedirect || targetPost?.[3] === post[3])) return publication(target, post, registry);
-    if (storyRoute && (isRedirect || (targetStory?.[1].toLowerCase() === storyRoute[1].toLowerCase() &&
-      (storyRoute[1].toLowerCase() !== "highlights" || storyRoute[2] === targetStory[2])))) {
-      return story(target, storyRoute, allStories, registry);
+    if (currentHighlight && (isRedirect || targetHighlight === currentHighlight)) {
+      return story(target, "highlights", currentHighlight, allStories, registry);
+    }
+    const storyOwner = storyRoute?.[1].toLowerCase();
+    if (storyOwner && storyOwner !== "highlights" &&
+      (isRedirect || (!targetHighlight && targetStory?.[1].toLowerCase() === storyOwner))) {
+      return story(target, storyOwner, storyRoute?.[2], allStories, registry);
     }
     const owner = pathOwner(currentRoute);
     if (owner && (isRedirect || owner === pathOwner(target.pathname))) return profile(owner, more, registry);

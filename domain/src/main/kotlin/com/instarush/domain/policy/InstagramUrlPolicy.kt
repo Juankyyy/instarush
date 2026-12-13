@@ -1,6 +1,7 @@
 package com.instarush.domain.policy
 
 import java.net.URI
+import java.util.Base64
 import java.util.Locale
 
 /** Clasificación de una URL de Instagram ya validada por la política. */
@@ -21,8 +22,7 @@ enum class InstagramLinkKind {
 /**
  * URL de Instagram normalizada a `https://www.instagram.com`.
  *
- * [storyMediaId] solo se conserva cuando la ruta lo admite (story o `/s/`),
- * igual que en la especificación congelada de v0.2.0.
+ * [storyMediaId] identifies an item, never a highlight collection.
  */
 data class InstagramUrl(
     val canonical: String,
@@ -56,6 +56,8 @@ object InstagramUrlPolicy {
     private val STORY = Regex("/stories/[A-Za-z0-9_.]{1,30}(?:/\\d+)?/?")
     private val PROFILE = Regex("/[A-Za-z0-9_.]{1,30}/?")
     private val SHARE = Regex("/(?:s|share(?:/(?:p|reels?))?)/[A-Za-z0-9_=-]+/?")
+    private val SHORT_STORY = Regex("/s/([A-Za-z0-9_-]{1,54}(?:=|%3[dD]){0,2})/?")
+    private val HIGHLIGHT_TOKEN = Regex("highlight:[0-9]{1,30}")
     private val STORY_QUERY = Regex("(?:^|&)story_media_id=(\\d+(?:_\\d+)?)(?:&|$)")
     private val CAROUSEL_INDEX = Regex("[1-9]\\d?")
     private val TRAILING_PUNCTUATION = Regex("[),.!?;\\]]+$")
@@ -133,7 +135,7 @@ object InstagramUrlPolicy {
         host != null && (host.equals(WWW_HOST, ignoreCase = true) || host.equals(BARE_HOST, ignoreCase = true))
 
     fun isContentPath(path: String): Boolean =
-        POST.matches(path) || (STORY.matches(path) && !HIGHLIGHTS_COLLECTION.matches(path))
+        POST.matches(path) || (STORY.matches(path) && !HIGHLIGHTS_COLLECTION.matches(path)) || isShortHighlight(path)
 
     fun isProfilePath(path: String): Boolean {
         if (!PROFILE.matches(path)) return false
@@ -143,9 +145,20 @@ object InstagramUrlPolicy {
 
     private val HIGHLIGHTS_COLLECTION = Regex("/stories/highlights/?")
 
+    private fun isShortHighlight(path: String): Boolean {
+        val token = SHORT_STORY.matchEntire(path)?.groupValues?.get(1) ?: return false
+        return try {
+            val decoded = Base64.getUrlDecoder().decode(token.replace("%3d", "=", ignoreCase = true))
+            HIGHLIGHT_TOKEN.matches(String(decoded, Charsets.US_ASCII))
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
     private fun classify(path: String): InstagramLinkKind = when {
         atSegment(path, "/accounts/login") -> InstagramLinkKind.Login
         atSegment(path, "/challenge") || atSegment(path, "/checkpoint") -> InstagramLinkKind.Challenge
+        isShortHighlight(path) -> InstagramLinkKind.Highlight
         // Share antes que Post/Reel: /share/p/… también casa el patrón con prefijo de usuario.
         SHARE.matches(path) -> InstagramLinkKind.Share
         REEL_OR_TV.matches(path) -> InstagramLinkKind.Reel
@@ -165,7 +178,9 @@ object InstagramUrlPolicy {
         STORY_QUERY.find(uri.rawQuery ?: "")?.let { return it.groupValues[1] }
         // …o el ID numérico final de la ruta /stories/{user}/{id}.
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
-        if (segments.size == 3 && segments[0] == "stories" && segments[2].all(Char::isDigit)) {
+        if (segments.size == 3 && segments[0] == "stories" &&
+            segments[1] != "highlights" && segments[2].all(Char::isDigit)
+        ) {
             return segments[2]
         }
         return null
