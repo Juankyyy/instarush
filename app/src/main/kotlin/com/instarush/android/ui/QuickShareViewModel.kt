@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
 internal enum class ProfileTab { Photo, Stories, Posts }
-internal enum class ShareIssue { InvalidLink, Login, Challenge, RateLimit, PageError, NotAvailable }
+internal enum class ShareIssue { InvalidLink, Login, Challenge, RateLimit, PageError, NotAvailable, NoPosts }
 
 internal data class QuickShareState(
     val media: SharedContent.Media? = null,
@@ -263,6 +263,7 @@ internal class QuickShareViewModel(
         session.load(link)
         pageJob = viewModelScope.launch {
             var partial: SharedContent.Media? = null
+            var emptyProfile: SharedContent.Profile? = null
             var identity = link
             var firstPartialAt: Int? = null
             var loginHints = 0
@@ -311,11 +312,14 @@ internal class QuickShareViewModel(
                         }
                     }
                     is SharedContent.Profile -> {
-                        loadedUrl = "${InstagramUrlPolicy.HOME}${content.username}/"
-                        _state.update {
-                            it.copy(profile = content, selectedPost = content.posts.firstOrNull(), loading = false)
+                        val knownAvatar = emptyProfile?.takeIf { it.username == content.username }?.avatar
+                        val profile = content.copy(avatar = content.avatar ?: knownAvatar)
+                        if (profile.posts.isNotEmpty()) {
+                            displayProfile(profile)
+                            return@launch
                         }
-                        return@launch
+                        // Instagram can render the profile header before its first grid of posts.
+                        emptyProfile = profile
                     }
                     SharedContent.LoginRequired -> {
                         if (loginHints >= LOGIN_HINT_ATTEMPTS) {
@@ -331,7 +335,22 @@ internal class QuickShareViewModel(
                 }
                 delay(250)
             }
-            finishResolution(partial, requested)
+            val profile = emptyProfile
+            if (profile != null && partial == null) displayProfile(profile) else finishResolution(partial, requested)
+        }
+    }
+
+    private fun displayProfile(profile: SharedContent.Profile) {
+        loadedUrl = "${InstagramUrlPolicy.HOME}${profile.username}/"
+        _state.update { current ->
+            val knownAvatar = current.profile
+                ?.takeIf { it.username.equals(profile.username, ignoreCase = true) }
+                ?.avatar
+            current.copy(
+                profile = profile.copy(avatar = profile.avatar ?: knownAvatar),
+                selectedPost = profile.posts.firstOrNull(),
+                loading = false,
+            )
         }
     }
 

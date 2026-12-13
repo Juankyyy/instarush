@@ -168,10 +168,10 @@ internal fun QuickShareScreen(
                                     }
                                 }
                             }
+                            profile != null && state.tab == ProfileTab.Posts && profile.posts.isEmpty() ->
+                                ShareProblem(ShareIssue.NoPosts, viewModel, onOpenBrowser)
                             profile != null -> Text(
-                                stringResource(if (state.tab == ProfileTab.Posts) R.string.share_no_posts
-                                    else R.string.share_not_available),
-                                style = MaterialTheme.typography.bodyMedium,
+                                stringResource(R.string.share_not_available), style = MaterialTheme.typography.bodyMedium,
                             )
                         }
                     }
@@ -513,6 +513,7 @@ private fun ShareProblem(issue: ShareIssue, viewModel: QuickShareViewModel, onOp
         ShareIssue.RateLimit -> R.string.rate_limit
         ShareIssue.PageError -> R.string.page_error
         ShareIssue.NotAvailable -> R.string.share_not_available
+        ShareIssue.NoPosts -> R.string.share_no_posts
     }
     Text(
         stringResource(message),

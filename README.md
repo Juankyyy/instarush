@@ -48,7 +48,8 @@ From Instagram, use **Share → InstaRush**. Swipe a carousel or tap a
 thumbnail, then tap **Descargar selección**. For a shared profile, choose
 **Foto de perfil**, **Historias** or **Publicaciones**. Photo, video and
 story downloads go straight to the InstaRush album. If the window can't
-load all the content, use **Abrir en el navegador**.
+load all the content, use **Abrir en el navegador**. If no posts appear
+after loading a profile, you can also tap **Reintentar**.
 
 The window and the in-app browser share the same InstaRush login. If
 Instagram requires authentication, use **Iniciar sesión** in the window or

@@ -94,6 +94,54 @@ class QuickShareViewModelTest {
     }
 
     @Test
+    fun `waits for posts after the shared profile header appears`() = runTest {
+        val vm = model()
+        val avatar = asset("lucia")
+        val post = SharedPost("https://www.instagram.com/p/Photo/", null, false, false)
+        val page = Page(SharedContent.Profile("lucia", avatar, emptyList(), false))
+        vm.attach(page)
+        vm.openShare("https://www.instagram.com/lucia/")
+
+        advanceTimeBy(750)
+        assertTrue(vm.state.value.loading)
+        assertNull(vm.state.value.selectedPost)
+        assertNull(vm.state.value.issue)
+
+        page.content = SharedContent.Profile("lucia", null, listOf(post), true)
+        runCurrent()
+        assertEquals(SharedContent.Profile("lucia", avatar, listOf(post), true), vm.state.value.profile)
+        assertEquals(post, vm.state.value.selectedPost)
+        assertEquals(false, vm.state.value.loading)
+    }
+
+    @Test
+    fun `keeps an empty profile after waiting and can retry its posts`() = runTest {
+        val vm = model()
+        val profile = SharedContent.Profile("lucia", asset("lucia"), emptyList(), false)
+        val page = Page(profile.copy(avatar = null))
+        val url = "https://www.instagram.com/lucia/"
+        vm.attach(page)
+        vm.openShare(url)
+        advanceTimeBy(750)
+        assertTrue(vm.state.value.loading)
+
+        page.content = profile
+        advanceUntilIdle()
+
+        assertEquals(profile, vm.state.value.profile)
+        assertEquals(false, vm.state.value.loading)
+        assertNull(vm.state.value.issue)
+        assertEquals(url, vm.browserLink)
+
+        val post = SharedPost("https://www.instagram.com/p/Photo/", null, false, false)
+        page.content = profile.copy(avatar = null, posts = listOf(post))
+        vm.retry()
+        runCurrent()
+        assertEquals(profile.copy(posts = listOf(post)), vm.state.value.profile)
+        assertEquals(post, vm.state.value.selectedPost)
+    }
+
+    @Test
     fun `an inline login form that disappears does not interrupt a valid session`() = runTest {
         val vm = model()
         val story = SharedContent.Media(SharedContentKind.Story, listOf(asset("101")), 0, false)
