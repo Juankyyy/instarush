@@ -35,6 +35,11 @@ interface Candidate {
   height: number;
 }
 
+interface Rejections {
+  clipped: number;
+  covered: number;
+}
+
 const page = location.href;
 const viewport: Rect = {
   left: 0,
@@ -149,10 +154,16 @@ function preliminary(element: HTMLImageElement | HTMLVideoElement): Preliminary 
   return { element, video, score, url, initialRect: rect };
 }
 
-function confirm(pre: Preliminary): Candidate | null {
+function confirm(pre: Preliminary, rejections?: Rejections): Candidate | null {
   const rect = visibleRect(pre.element);
-  if (!rect || rect.right - rect.left < 110 || rect.bottom - rect.top < 110) return null;
-  if (!visibleAboveBackdrop(pre.element, rect)) return null;
+  if (!rect || rect.right - rect.left < 110 || rect.bottom - rect.top < 110) {
+    if (rejections) rejections.clipped++;
+    return null;
+  }
+  if (!visibleAboveBackdrop(pre.element, rect)) {
+    if (rejections) rejections.covered++;
+    return null;
+  }
   const isVideo = pre.video;
   return {
     element: pre.element,
@@ -167,8 +178,46 @@ function confirm(pre: Preliminary): Candidate | null {
   };
 }
 
-/** Payload del detector (mismo contrato que consumía la v0.2.0 desde Kotlin). */
-export type DetectPayload =
+function viewportDiagnostics(
+  elements: Array<HTMLImageElement | HTMLVideoElement>,
+  prelims: Preliminary[],
+  selected: Candidate | undefined,
+  attempts: number,
+  rejections: Rejections,
+) {
+  const videos = elements.filter((element): element is HTMLVideoElement => element.tagName === "VIDEO");
+  const video = selected?.video
+    ? (selected.element as HTMLVideoElement)
+    : ((prelims.find((item) => item.video)?.element as HTMLVideoElement | undefined) ?? videos[0]);
+  const src = video?.currentSrc || video?.getAttribute("src") || video?.querySelector("source[src]")?.getAttribute("src");
+  const bounds = video?.getBoundingClientRect();
+  const visual = window.visualViewport;
+  const scroller = document.scrollingElement;
+  return {
+    elements: elements.length,
+    videos: videos.length,
+    preliminary: prelims.length,
+    attempts,
+    ...rejections,
+    clientWidth: viewport.right,
+    clientHeight: viewport.bottom,
+    visualWidth: visual?.width,
+    visualHeight: visual?.height,
+    scale: visual?.scale,
+    offsetLeft: visual?.offsetLeft,
+    offsetTop: visual?.offsetTop,
+    scrollTop: scroller?.scrollTop,
+    scrollHeight: scroller?.scrollHeight,
+    videoTop: bounds?.top,
+    videoHeight: bounds?.height,
+    readyState: video?.readyState,
+    muted: video?.muted,
+    source: src?.startsWith("blob:") ? "blob" : src?.startsWith("https:") ? "https" : src ? "other" : "none",
+  };
+}
+
+/** Detection payload, optionally with passive diagnostics requested by a debug build. */
+export type DetectPayload = { diagnostics?: ReturnType<typeof viewportDiagnostics> } & (
   | { page: string; status: "login" | "empty" | "stream" | "unsupported_stream" }
   | {
       page: string;
@@ -179,9 +228,10 @@ export type DetectPayload =
       width: number;
       height: number;
       region: { left: number; top: number; right: number; bottom: number };
-    };
+    }
+);
 
-export function detectVisible(): DetectPayload {
+export function detectVisible(includeDiagnostics = false): DetectPayload {
   const passwords = Array.from(document.querySelectorAll('input[type="password"]')) as HTMLInputElement[];
   if (passwords.some((input) => visibleRect(input))) {
     return { page, status: "login" };
@@ -212,17 +262,21 @@ export function detectVisible(): DetectPayload {
   // confirmar todos. Se mantiene acotado para no pagar la fase cara en
   // páginas con cientos de elementos.
   const candidates: Candidate[] = [];
+  const rejections = includeDiagnostics ? { clipped: 0, covered: 0 } : undefined;
   let attempts = 0;
   for (const pre of prelims) {
     if (candidates.length >= 6 || attempts >= 24) break;
     attempts++;
-    const confirmed = confirm(pre);
+    const confirmed = confirm(pre, rejections);
     if (confirmed) candidates.push(confirmed);
   }
   candidates.sort((a, b) => b.score - a.score);
 
   let selected = candidates[0];
-  if (!selected) return { page, status: "empty" };
+  if (!selected) {
+    const diagnostics = rejections && viewportDiagnostics(elements, prelims, undefined, attempts, rejections);
+    return { page, status: "empty", diagnostics };
+  }
 
   // Un vídeo puede tener una imagen detrás: no confundir el póster con el archivo.
   if (!selected.video) {
@@ -240,6 +294,7 @@ export function detectVisible(): DetectPayload {
     if (video) selected = video;
   }
 
+  const diagnostics = rejections && viewportDiagnostics(elements, prelims, selected, attempts, rejections);
   const onlyVisibleVideo = candidates.filter((item) => item.video).length === 1;
   // Count every video in scope for the permalink fallback, including players
   // excluded by ranking or clipping. A modal can display a different item.
@@ -251,7 +306,7 @@ export function detectVisible(): DetectPayload {
       : null;
   const url = selected.url ?? resolvedVideo?.url;
   if (!url) {
-    return { page, status: resolvedVideo?.unsupported ? "unsupported_stream" : "stream" };
+    return { page, status: resolvedVideo?.unsupported ? "unsupported_stream" : "stream", diagnostics };
   }
   return {
     page,
@@ -267,5 +322,6 @@ export function detectVisible(): DetectPayload {
       right: selected.rect.right / Math.max(1, viewport.right),
       bottom: selected.rect.bottom / Math.max(1, viewport.bottom),
     },
+    diagnostics,
   };
 }

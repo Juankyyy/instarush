@@ -29,6 +29,7 @@ import java.util.UUID
 class DetectorBridge(
     private val controller: BrowserController,
     private val logger: AppLogger,
+    private val diagnosticsEnabled: Boolean = false,
 ) : MediaDetectorPort {
 
     private class Pending(
@@ -63,7 +64,8 @@ class DetectorBridge(
         val navigation = controller.navigationCount
         val requestId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<DetectionResult>()
-        synchronized(lock) { pending = Pending(requestId, page, navigation, deferred) }
+        val request = Pending(requestId, page, navigation, deferred)
+        synchronized(lock) { pending = request }
 
         val script = buildString {
             // Sin document-start (WebView antigua) el registry no está instalado:
@@ -76,15 +78,17 @@ class DetectorBridge(
             append(controller.detectorScript)
             append("\n;window.__instaRushDetect && window.__instaRushDetect(\"")
             append(requestId)
-            append("\");")
+            append('"')
+            if (diagnosticsEnabled) append(", true")
+            append(");")
         }
         controller.webView.evaluateJavascript(script) { result ->
             // Si el JS devolvió el payload como valor (sin bridge en este
             // origen, p. ej. accountscenter, o sin WebMessageListener), se
             // trata como fallback con la misma validación. undefined -> "null".
-            val mapped = parseFallbackResult(result, page)
-            if (mapped != null) {
-                complete(requestId, checkPageChanged(page, navigation) ?: mapped)
+            val text = result?.trim().orEmpty()
+            if (text.isNotEmpty() && text != "null") {
+                parseJsonValue(text)?.let { completePayload(request, it) }
             }
         }
 
@@ -127,9 +131,7 @@ class DetectorBridge(
             logger.event("detect.bridgeRejected", attributes = mapOf("reason" to "payload"))
             return
         }
-        val mapped = DetectionPayloadMapper.fromPayload(jsonToMap(payloadJson), current.page)
-        val final = checkPageChanged(current.page, current.navigation) ?: mapped
-        complete(current.requestId, final)
+        completePayload(current, jsonToMap(payloadJson))
     }
 
     private fun isAllowedOrigin(origin: String): Boolean {
@@ -144,21 +146,33 @@ class DetectorBridge(
             null
         }
 
-    private fun complete(requestId: String, result: DetectionResult) {
-        val current = synchronized(lock) { pending }
-        if (current?.requestId != requestId) return
-        if (!current.deferred.isCompleted) {
-            current.deferred.complete(result)
+    private fun completePayload(request: Pending, payload: Map<String, Any?>) {
+        if (pending !== request || request.deferred.isCompleted) return
+        val result = checkPageChanged(request.page, request.navigation)
+            ?: DetectionPayloadMapper.fromPayload(payload, request.page)
+        if (diagnosticsEnabled && result != DetectionResult.PageChanged && payload["page"] == request.page) {
+            logViewportDiagnostics(payload["diagnostics"])
         }
+        request.deferred.complete(result)
     }
 
-    /** Resultado de evaluateJavascript (fallback sin WebMessageListener). */
-    private fun parseFallbackResult(result: String?, expectedPage: String): DetectionResult? {
-        val text = result?.trim().orEmpty()
-        if (text.isEmpty() || text == "null") return null
-        val payload = parseJsonValue(text) ?: return null
-        // Misma validación de página que la ruta bridge (simetría total).
-        return DetectionPayloadMapper.fromPayload(payload, expectedPage)
+    private fun logViewportDiagnostics(value: Any?) {
+        val data = value as? Map<*, *> ?: return
+        val view = controller.webView
+        val attributes = buildMap {
+            put("mode", if (controller.desktopMode) "desktop" else "mobile")
+            put("viewWidth", view.width.toString())
+            put("viewHeight", view.height.toString())
+            put("density", view.resources.displayMetrics.density.toString())
+            for (key in NUMERIC_DIAGNOSTICS) {
+                val number = (data[key] as? Number)?.toDouble() ?: continue
+                if (number in -10_000_000.0..10_000_000.0) put(key, number.toString())
+            }
+            val source = data["source"]
+            if (source is String && source in setOf("blob", "https", "other", "none")) put("source", source)
+            (data["muted"] as? Boolean)?.let { put("muted", it.toString()) }
+        }
+        logger.event("detect.viewport", attributes = attributes)
     }
 
     private fun parseJsonValue(text: String): Map<String, Any?>? {
@@ -199,5 +213,10 @@ class DetectorBridge(
     companion object {
         private const val SCHEMA_VERSION = 1
         private const val DETECT_TIMEOUT_MS = 10_000L
+        private val NUMERIC_DIAGNOSTICS = listOf(
+            "elements", "videos", "preliminary", "attempts", "clipped", "covered",
+            "clientWidth", "clientHeight", "visualWidth", "visualHeight", "scale", "offsetLeft", "offsetTop",
+            "scrollTop", "scrollHeight", "videoTop", "videoHeight", "readyState",
+        )
     }
 }
