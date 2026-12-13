@@ -19,6 +19,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.instarush.domain.model.BrowserSnapshot
 import com.instarush.domain.model.PageStatus
+import com.instarush.domain.policy.InstagramLinkKind
 import com.instarush.domain.policy.InstagramUrlPolicy
 import com.instarush.domain.port.AppLogger
 import com.instarush.domain.port.BrowserPort
@@ -340,13 +341,12 @@ class BrowserController(
         }
     }
 
-    private fun isStoryViewportPage(url: String?): Boolean {
-        val uri = InstagramUrlPolicy.httpsUri(url) ?: return false
-        val path = uri.rawPath ?: return false
-        return InstagramUrlPolicy.isInstagramHost(uri.host) &&
-            path.startsWith("/stories/") &&
-            InstagramUrlPolicy.isContentPath(path)
-    }
+    private fun isStoryViewportPage(url: String?): Boolean =
+        when (InstagramUrlPolicy.parse(url)?.kind) {
+            InstagramLinkKind.Story -> true
+            InstagramLinkKind.Highlight -> InstagramUrlPolicy.isContent(url)
+            else -> false
+        }
 
     private fun refreshStoryViewport(view: WebView, inStory: Boolean) {
         val update = "if (window.__instaRushUpdateStoryViewport) window.__instaRushUpdateStoryViewport();"

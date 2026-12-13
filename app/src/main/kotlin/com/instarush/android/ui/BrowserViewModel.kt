@@ -43,12 +43,14 @@ data class BrowserUiState(
     /** Mensaje transitorio con prioridad sobre el derivado de la página. */
     val statusOverride: UiMessage? = null,
     val detecting: Boolean = false,
+    /** Footer message to retain while detecting or showing the resulting preview. */
+    val detectionStartMessage: UiMessage? = null,
     val candidate: MediaCandidate? = null,
     val candidatePreviewPng: ByteArray? = null,
     val download: DownloadUiState = DownloadUiState.Idle,
     val lastSavedUri: String? = null,
     val lastLink: String? = null,
-    val accountOpen: Boolean = false,
+    val settingsOpen: Boolean = false,
     val confirmClearOpen: Boolean = false,
     val clearing: Boolean = false,
     val isContentPage: Boolean = false,
@@ -59,12 +61,17 @@ data class BrowserUiState(
 ) {
     val isDownloading: Boolean get() = download is DownloadUiState.Running
 
+    val pageNavigationEnabled: Boolean
+        get() = phase == BrowserPhase.Browsing && url != null &&
+            !settingsOpen && !clearing && !detecting && candidate == null
+
     private val canDetectOnPage: Boolean
         get() = isContentPage || InstagramUrlPolicy.parse(url)?.kind == InstagramLinkKind.Home
 
     /** Disponibilidad derivada del botón Detectar (no flags independientes). */
     val detectEnabled: Boolean
         get() = phase == BrowserPhase.Browsing &&
+            !settingsOpen &&
             !clearing &&
             !detecting &&
             !isDownloading &&
@@ -279,6 +286,7 @@ class BrowserViewModel(
     fun onShareText(text: String?) {
         if (_uiState.value.clearing) return
         val canonical = InstagramUrlPolicy.extractCanonical(text) ?: return
+        onDismissSettings()
         val ports = sessions.value
         if (ports == null) {
             pendingShareLink = canonical
@@ -293,7 +301,7 @@ class BrowserViewModel(
     }
 
     fun onOpenLink(text: String) {
-        if (_uiState.value.clearing) return
+        if (_uiState.value.clearing || _uiState.value.settingsOpen) return
         val canonical = InstagramUrlPolicy.extractCanonical(text)
         if (canonical == null) {
             _uiState.update { it.copy(statusOverride = UiMessage.InvalidLink) }
@@ -320,12 +328,23 @@ class BrowserViewModel(
         return ports.browser.goBack()
     }
 
+    fun onPageBackPressed() {
+        val state = _uiState.value
+        if (state.pageNavigationEnabled && state.canGoBack) onBackPressed()
+    }
+
+    fun onReloadPressed() {
+        if (_uiState.value.pageNavigationEnabled) sessions.value?.browser?.reload()
+    }
+
     fun onDetectPressed() {
         val ports = sessions.value ?: return
         val state = _uiState.value
         if (!state.detectEnabled) return
         viewModelScope.launch {
-            _uiState.update { it.copy(detecting = true, statusOverride = null) }
+            _uiState.update {
+                it.copy(detecting = true, detectionStartMessage = it.displayedMessage, statusOverride = null)
+            }
             val startedAt = System.nanoTime()
             val result = try {
                 ports.detector.detect()
@@ -422,14 +441,14 @@ class BrowserViewModel(
         _uiState.update { it.copy(statusOverride = UiMessage.NoViewer) }
     }
 
-    fun onAccountPressed() {
-        if (!_uiState.value.clearing) {
-            _uiState.update { it.copy(accountOpen = true) }
+    fun onSettingsPressed() {
+        _uiState.update {
+            if (it.clearing || it.detecting || it.candidate != null) it else it.copy(settingsOpen = true)
         }
     }
 
-    fun onDismissAccount() {
-        _uiState.update { it.copy(accountOpen = false) }
+    fun onDismissSettings() {
+        _uiState.update { it.copy(settingsOpen = false) }
     }
 
     /** Toggles desktop rendering of the current page and reloads it. */
@@ -444,20 +463,20 @@ class BrowserViewModel(
     }
 
     fun onSignInPressed() {
-        _uiState.update { it.copy(accountOpen = false) }
+        onDismissSettings()
         val ports = sessions.value ?: return
         loadLink(InstagramUrlPolicy.LOGIN, ports)
     }
 
     fun onReopenLastPressed() {
-        _uiState.update { it.copy(accountOpen = false) }
+        onDismissSettings()
         val link = _uiState.value.lastLink ?: return
         val ports = sessions.value ?: return
         loadLink(link, ports)
     }
 
     fun onSignOutPressed() {
-        _uiState.update { it.copy(accountOpen = false, confirmClearOpen = true) }
+        _uiState.update { it.copy(confirmClearOpen = true) }
     }
 
     fun onDismissSignOut() {
@@ -467,7 +486,12 @@ class BrowserViewModel(
     fun onConfirmSignOut() {
         val ports = sessions.value ?: return
         _uiState.update {
-            it.copy(confirmClearOpen = false, clearing = true, phase = BrowserPhase.ClearingSession)
+            it.copy(
+                settingsOpen = false,
+                confirmClearOpen = false,
+                clearing = true,
+                phase = BrowserPhase.ClearingSession,
+            )
         }
         downloadPort.cancel()
         performErase(ports)
@@ -502,7 +526,7 @@ class BrowserViewModel(
                     clearing = false,
                     desktopMode = false,
                     phase = BrowserPhase.Welcome,
-                    accountOpen = false,
+                    settingsOpen = false,
                     candidate = null,
                     candidatePreviewPng = null,
                     lastLink = null,

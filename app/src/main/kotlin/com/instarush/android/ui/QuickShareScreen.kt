@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -34,7 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,11 +63,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -129,17 +135,30 @@ internal fun QuickShareScreen(
                         Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val profile = state.profile?.takeUnless { state.showingPost }
-                        val title = if (profile != null) R.string.share_profile else state.media.title()
+                        val profile = state.profile?.takeUnless { state.showingDetail }
+                        val title = when {
+                            profile != null -> R.string.share_profile
+                            state.showingDetail && state.tab == ProfileTab.Highlights -> R.string.share_highlights
+                            else -> state.media.title()
+                        }
                         ShareHeader(
                             title = stringResource(title),
                             onClose = onClose,
-                            onBack = if (state.showingPost) ({ viewModel.back() }) else null,
+                            onBack = if (state.showingDetail) ({ viewModel.back() }) else null,
                         )
                         if (profile != null) {
                             ProfilePanel(state, profile, previews, viewModel)
                         } else {
-                            state.media?.let { MediaPanel(it, previews, viewModel::select) }
+                            state.media?.let { media ->
+                                if (media.kind == SharedContentKind.HighlightCollection) {
+                                    StoryStrip(
+                                        media, state.selectedIndex, R.string.share_highlight_story_item,
+                                        previews, viewModel::select,
+                                    )
+                                } else {
+                                    MediaPanel(media, previews, viewModel::select)
+                                }
+                            }
                         }
                         when {
                             state.loading -> LoadingStrip()
@@ -170,6 +189,11 @@ internal fun QuickShareScreen(
                             }
                             profile != null && state.tab == ProfileTab.Posts && profile.posts.isEmpty() ->
                                 ShareProblem(ShareIssue.NoPosts, viewModel, onOpenBrowser)
+                            profile != null && state.tab == ProfileTab.Highlights -> {
+                                if (profile.highlights.isEmpty()) {
+                                    ShareProblem(ShareIssue.NoHighlights, viewModel, onOpenBrowser)
+                                }
+                            }
                             profile != null -> Text(
                                 stringResource(R.string.share_not_available), style = MaterialTheme.typography.bodyMedium,
                             )
@@ -204,6 +228,7 @@ private fun SharedContent.Media?.title(): Int = when (this?.kind) {
     SharedContentKind.Story -> R.string.share_story
     SharedContentKind.Stories -> R.string.share_stories
     SharedContentKind.Highlight -> R.string.share_highlight
+    SharedContentKind.HighlightCollection -> R.string.share_highlights
     SharedContentKind.Post -> R.string.share_post
     SharedContentKind.Reel -> R.string.share_reel
     null -> R.string.share_quick_title
@@ -337,13 +362,34 @@ private fun ProfilePanel(
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
+        val downloadLabel = stringResource(R.string.share_download_avatar)
+        FilledTonalButton(
+            onClick = viewModel::downloadAvatar,
+            enabled = state.canDownloadAvatar,
+            modifier = Modifier.widthIn(max = 156.dp).heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_download),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                stringResource(R.string.share_avatar),
+                modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics { contentDescription = downloadLabel },
+            )
+        }
+    }
+    if (state.avatarDownload != DownloadUiState.Idle) {
+        DownloadFeedback(state.avatarDownload)
     }
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             val sections = listOf(
-                ProfileTab.Photo to R.string.share_avatar, ProfileTab.Stories to R.string.share_stories,
-                ProfileTab.Posts to R.string.share_posts,
+                ProfileTab.Stories to R.string.share_stories,
+                ProfileTab.Highlights to R.string.share_highlights, ProfileTab.Posts to R.string.share_posts,
             )
             sections.forEach { (tab, label) ->
                 val active = tab == state.tab
@@ -351,12 +397,12 @@ private fun ProfilePanel(
                     onClick = { viewModel.tab(tab) },
                     shape = RoundedCornerShape(20.dp),
                     color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    modifier = Modifier.weight(1f).heightIn(min = 45.dp).semantics { selected = active },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = active },
                 ) {
-                    Box(Modifier.padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                         Text(
                             stringResource(label), style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                         )
                     }
                 }
@@ -364,23 +410,48 @@ private fun ProfilePanel(
         }
     }
     when (state.tab) {
-        ProfileTab.Photo -> Box(Modifier.fillMaxWidth().height(132.dp), contentAlignment = Alignment.Center) {
-            Preview(profile.avatar?.previewUrl, previews, stringResource(R.string.share_avatar),
-                Modifier.size(125.dp).clip(CircleShape))
-        }
         ProfileTab.Stories -> state.stories?.let { stories ->
+            StoryStrip(stories, state.selectedStory, R.string.share_story_item, previews, viewModel::select)
+        }
+        ProfileTab.Highlights -> if (profile.highlights.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(stories.items, key = { _, asset -> asset.id }) { index, asset ->
-                    Tile(
-                        asset.previewUrl, stringResource(R.string.share_story_item, index + 1),
-                        asset.kind == MediaKind.Video, false, index == state.selectedStory, previews,
-                        Modifier.size(width = 104.dp, height = 133.dp),
-                    ) { viewModel.select(index) }
+                itemsIndexed(profile.highlights, key = { _, collection -> collection.id }) { index, collection ->
+                    val label = collection.title ?: stringResource(R.string.share_highlight_item, index + 1)
+                    Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Tile(collection.previewUrl, label, false, false, false, previews, Modifier.size(72.dp)) {
+                            viewModel.openHighlight(collection)
+                        }
+                        Text(
+                            label, style = MaterialTheme.typography.labelMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clearAndSetSemantics { },
+                        )
+                    }
                 }
             }
         }
         ProfileTab.Posts -> if (profile.posts.isNotEmpty()) {
             ProfileGrid(profile, state.selectedPost, state.loadingMore, previews, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun StoryStrip(
+    media: SharedContent.Media,
+    selectedIndex: Int,
+    itemLabel: Int,
+    previews: SharedPreviewLoader,
+    onSelect: (Int) -> Unit,
+) {
+    val list = rememberLazyListState(selectedIndex)
+    LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(media.items, key = { _, asset -> asset.id }) { index, asset ->
+            Tile(
+                asset.previewUrl, stringResource(itemLabel, index + 1),
+                asset.kind == MediaKind.Video, false, index == selectedIndex, previews,
+                Modifier.size(width = 104.dp, height = 133.dp),
+            ) { onSelect(index) }
         }
     }
 }
@@ -465,9 +536,9 @@ private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> 
     val label = when {
         download is DownloadUiState.Completed -> R.string.share_saved
         download is DownloadUiState.Running -> R.string.saving
-        state.profile != null && !state.showingPost && state.tab == ProfileTab.Photo -> R.string.share_download_avatar
-        state.profile != null && !state.showingPost && state.tab == ProfileTab.Stories -> R.string.share_download_story
-        state.media?.kind == SharedContentKind.Carousel -> R.string.share_download_selection
+        state.profile != null && !state.showingDetail && state.tab == ProfileTab.Stories -> R.string.share_download_story
+        state.media?.kind == SharedContentKind.Carousel || state.media?.kind == SharedContentKind.HighlightCollection ->
+            R.string.share_download_selection
         else -> R.string.share_download
     }
     Button(
@@ -478,6 +549,11 @@ private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> 
     ) {
         Text(stringResource(label))
     }
+    DownloadFeedback(download, state.busy)
+}
+
+@Composable
+private fun DownloadFeedback(download: DownloadUiState, busy: Boolean = false) {
     if (download is DownloadUiState.Running) {
         val total = download.totalBytes
         if (total == null || total <= 0L) {
@@ -492,7 +568,7 @@ private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> 
     val status = when {
         download is DownloadUiState.Failed -> download.error.toUiMessage().toStringRes()
         download is DownloadUiState.Completed -> R.string.saved
-        state.busy && download !is DownloadUiState.Running -> R.string.share_download_busy
+        busy && download !is DownloadUiState.Running -> R.string.share_download_busy
         else -> R.string.share_album
     }
     Text(
@@ -500,7 +576,7 @@ private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> 
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        textAlign = TextAlign.Center,
     )
 }
 
@@ -514,6 +590,7 @@ private fun ShareProblem(issue: ShareIssue, viewModel: QuickShareViewModel, onOp
         ShareIssue.PageError -> R.string.page_error
         ShareIssue.NotAvailable -> R.string.share_not_available
         ShareIssue.NoPosts -> R.string.share_no_posts
+        ShareIssue.NoHighlights -> R.string.share_no_highlights
     }
     Text(
         stringResource(message),

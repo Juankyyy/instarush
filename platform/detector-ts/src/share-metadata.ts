@@ -21,6 +21,12 @@ export interface SharePost {
   video: boolean;
 }
 
+export interface ShareHighlight {
+  id: string;
+  title?: string;
+  previewUrl?: string;
+}
+
 interface Publication {
   ids: string[];
   carousel: boolean;
@@ -29,6 +35,7 @@ interface Publication {
 const USER = /^[A-Za-z0-9_.]{1,30}$/;
 export const POST_ROUTE = /^\/(?:([A-Za-z0-9_.]{1,30})\/)?(p|reels?|tv)\/([A-Za-z0-9_-]{1,64})\/?$/;
 export const STORY_ROUTE = /^\/stories\/([A-Za-z0-9_.]{1,30})(?:\/(\d{1,30}))?\/?$/;
+export const MAX_PROFILE_HIGHLIGHTS = 160;
 const CODE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function object(value: unknown): Json | undefined {
@@ -45,6 +52,24 @@ function username(value: unknown): string | undefined {
 
 function idOf(item: Json): string | null {
   return mediaId(item.pk) ?? mediaId(item.id) ?? mediaId(item.media_id);
+}
+
+function highlightSummary(item: Json, inTray = false): ShareHighlight | undefined {
+  const namedId = [item.id, item.pk].map(value =>
+    typeof value === "string" ? /^highlight:(\d{1,30})$/.exec(value)?.[1] : undefined,
+  ).find(Boolean);
+  const id = namedId ?? (inTray || item.__typename === "GraphHighlightReel" ? idOf(item) : null);
+  if (!id) return undefined;
+  const title = typeof item.title === "string" ? item.title.trim().slice(0, 120) : undefined;
+  const cover = object(item.cover_media);
+  const previewUrl = progressiveUrl(object(cover?.cropped_image_version)?.url) ??
+    progressiveUrl(object(item.cover_media_cropped_thumbnail)?.url) ??
+    progressiveUrl(cover?.thumbnail_src) ?? (cover && imageVersions(cover).preview);
+  return { id, title, previewUrl };
+}
+
+function highlightOwner(item: Json): string | undefined {
+  return username(object(item.owner)?.username) ?? username(object(item.user)?.username);
 }
 
 function imageVersions(item: Json): { full?: string; preview?: string } {
@@ -76,6 +101,7 @@ export class ShareMetadata {
   private readonly media = new Map<string, MediaRecord | null>();
   private readonly posts = new Map<string, Publication | null>();
   private readonly profiles = new Map<string, { avatar?: ShareAsset; posts: Map<string, SharePost> }>();
+  private readonly highlights = new Map<string, Map<string, ShareHighlight>>();
 
   constructor(private readonly videoSource: (id: string) => StorySource | null) {}
 
@@ -121,6 +147,9 @@ export class ShareMetadata {
     }
     const name = username(item.username);
     if (name) this.observeProfile(name, item);
+    const owner = highlightOwner(item);
+    const highlight = owner && highlightSummary(item);
+    if (owner && highlight) this.rememberHighlight(owner, highlight);
   }
 
   private rememberPost(code: string, next: Publication): void {
@@ -132,6 +161,18 @@ export class ShareMetadata {
   }
 
   private observeProfile(name: string, item: Json): void {
+    const highlights = [
+      ...list(item.highlight_reels).slice(0, MAX_PROFILE_HIGHLIGHTS),
+      ...list(object(item.edge_highlight_reels)?.edges).slice(0, MAX_PROFILE_HIGHLIGHTS)
+        .map(edge => object(edge)?.node),
+    ];
+    for (const value of highlights) {
+      const node = object(value);
+      if (!node) continue;
+      const owner = highlightOwner(node);
+      const highlight = highlightSummary(node, true);
+      if (highlight && (!owner || owner === name)) this.rememberHighlight(name, highlight);
+    }
     const avatarUrl = progressiveUrl(object(item.hd_profile_pic_url_info)?.url) ?? progressiveUrl(item.profile_pic_url_hd);
     const thumbnail = progressiveUrl(item.profile_pic_url);
     const edges = list(object(item.edge_owner_to_timeline_media)?.edges);
@@ -159,6 +200,23 @@ export class ShareMetadata {
       }
     }
     keepBounded(this.profiles, name, profile, 16);
+  }
+
+  private rememberHighlight(owner: string, highlight: ShareHighlight): void {
+    const collections = this.highlights.get(owner) ?? new Map<string, ShareHighlight>();
+    const previous = collections.get(highlight.id);
+    if (previous || collections.size < MAX_PROFILE_HIGHLIGHTS) {
+      collections.set(highlight.id, {
+        id: highlight.id,
+        title: highlight.title || previous?.title,
+        previewUrl: highlight.previewUrl ?? previous?.previewUrl,
+      });
+    }
+    keepBounded(this.highlights, owner, collections, 16);
+  }
+
+  profileHighlights(name: string): Iterable<ShareHighlight> {
+    return this.highlights.get(name)?.values() ?? [];
   }
 
   asset(id: string): ShareAsset | undefined {

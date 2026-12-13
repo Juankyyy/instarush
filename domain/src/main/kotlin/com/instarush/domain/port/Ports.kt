@@ -61,6 +61,7 @@ interface SharedPagePort {
     val snapshot: BrowserSnapshot
     fun load(url: String)
     fun goBack(): Boolean
+    /** [allStories] requests the items of an active-story tray or highlight collection. */
     suspend fun inspect(target: String, allStories: Boolean = false, morePosts: Boolean = false): SharedContent
 }
 

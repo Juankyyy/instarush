@@ -7,6 +7,7 @@ import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.SharedContentKind
+import com.instarush.domain.model.SharedHighlight
 import com.instarush.domain.model.SharedMedia
 import com.instarush.domain.model.SharedPost
 import com.instarush.domain.port.DownloadUiState
@@ -85,12 +86,110 @@ class QuickShareViewModelTest {
         vm.selectPost(post)
         vm.openPost()
         advanceUntilIdle()
-        assertTrue(vm.state.value.showingPost)
+        assertTrue(vm.state.value.showingDetail)
         assertEquals(post.url, page.snapshot.url)
         assertTrue(vm.back())
         assertEquals(profile, vm.state.value.profile)
         assertEquals(post, vm.state.value.selectedPost)
         assertNull(vm.state.value.media)
+    }
+
+    @Test
+    fun `avatar download from stories preserves the story selection and tracks the photo separately`() = runTest {
+        val vm = model()
+        val avatar = asset("lucia")
+        val avatarRequest = requireNotNull(avatar.candidate).toDownloadRequest()
+        val post = SharedPost("https://www.instagram.com/p/Photo/", null, false, false)
+        val page = Page(SharedContent.Profile("lucia", avatar, listOf(post), false))
+        vm.attach(page)
+        vm.openShare("https://www.instagram.com/lucia/")
+        advanceUntilIdle()
+        val story = asset("102")
+        page.content = SharedContent.Media(SharedContentKind.Stories, listOf(asset("101"), story), 0, false)
+        vm.tab(ProfileTab.Stories)
+        advanceUntilIdle()
+        vm.select(1)
+
+        global.value = DownloadUiState.Running(0)
+        vm.downloadAvatar()
+        assertTrue(requests.isEmpty())
+        global.value = DownloadUiState.Idle
+        runCurrent()
+
+        vm.downloadAvatar()
+        vm.downloadSelected()
+        assertEquals(listOf(avatarRequest), requests)
+        assertEquals(story, vm.state.value.selectedMedia)
+        assertEquals(DownloadUiState.Idle, vm.state.value.download)
+        val savedAvatar = DownloadUiState.Completed("content://test/avatar")
+        tracked.value = savedAvatar
+        runCurrent()
+        assertEquals(savedAvatar, vm.state.value.avatarDownload)
+
+        tracked.value = DownloadUiState.Running(0)
+        vm.downloadSelected()
+        assertEquals(listOf(avatarRequest, story.candidate!!.toDownloadRequest()), requests)
+        assertEquals(savedAvatar, vm.state.value.avatarDownload)
+        vm.tab(ProfileTab.Posts)
+        assertNull(vm.state.value.selectedMedia)
+    }
+
+    @Test
+    fun `opens a profile highlight and downloads only the selected story before returning to highlights`() = runTest {
+        val vm = model()
+        val collection = SharedHighlight("456", "Trips", null)
+        val post = SharedPost("https://www.instagram.com/p/Photo/", null, false, false)
+        val profile = SharedContent.Profile("lucia", null, listOf(post), false, listOf(collection))
+        val page = Page(profile)
+        vm.attach(page)
+        vm.openShare("https://www.instagram.com/lucia/")
+        advanceUntilIdle()
+        vm.downloadAvatar()
+        assertTrue(requests.isEmpty())
+        vm.tab(ProfileTab.Highlights)
+        val video = SharedMedia(
+            "102", MediaKind.Video, MediaCandidate(MediaKind.Video, "https://cdninstagram.com/story.mp4"), null,
+        )
+        val unavailable = SharedMedia("103", MediaKind.Image, null, null)
+        page.content = SharedContent.Media(
+            SharedContentKind.HighlightCollection, listOf(asset("101"), video, unavailable), 0, true,
+        )
+        vm.openHighlight(collection)
+        advanceUntilIdle()
+
+        assertEquals("https://www.instagram.com/stories/highlights/456/", vm.browserLink)
+        assertTrue(page.requestedAllStories)
+        vm.select(2)
+        vm.downloadSelected()
+        assertTrue(requests.isEmpty())
+        vm.select(1)
+        vm.downloadSelected()
+        assertEquals(listOf(video.candidate!!.toDownloadRequest()), requests)
+        assertTrue(vm.back())
+        assertEquals(ProfileTab.Highlights, vm.state.value.tab)
+        assertEquals(profile, vm.state.value.profile)
+        assertNull(vm.state.value.selectedMedia)
+        assertEquals("https://www.instagram.com/lucia/", vm.browserLink)
+    }
+
+    @Test
+    fun `waits for late highlights without dropping previously loaded posts`() = runTest {
+        val vm = model()
+        val post = SharedPost("https://www.instagram.com/p/Photo/", null, false, false)
+        val profile = SharedContent.Profile("lucia", null, listOf(post), true)
+        val page = Page(profile)
+        vm.attach(page)
+        vm.openShare("https://www.instagram.com/lucia/")
+        runCurrent()
+        vm.tab(ProfileTab.Highlights)
+        advanceTimeBy(500)
+        assertTrue(vm.state.value.loading)
+
+        val collection = SharedHighlight("456", "Trips", null)
+        page.content = profile.copy(posts = emptyList(), canLoadMore = false, highlights = listOf(collection))
+        runCurrent()
+        assertEquals(profile.copy(highlights = listOf(collection)), vm.state.value.profile)
+        assertEquals(false, vm.state.value.loading)
     }
 
     @Test
@@ -181,12 +280,15 @@ class QuickShareViewModelTest {
 
     private class Page(var content: SharedContent, private var firstResponse: SharedContent? = null) : SharedPagePort {
         override var snapshot = BrowserSnapshot()
+        var requestedAllStories = false
         override fun load(url: String) {
             snapshot = BrowserSnapshot(url = url)
         }
         override fun goBack(): Boolean = false
-        override suspend fun inspect(target: String, allStories: Boolean, morePosts: Boolean): SharedContent =
-            (firstResponse ?: content).also { firstResponse = null }
+        override suspend fun inspect(target: String, allStories: Boolean, morePosts: Boolean): SharedContent {
+            requestedAllStories = allStories
+            return (firstResponse ?: content).also { firstResponse = null }
+        }
     }
 
     private fun asset(id: String) = SharedMedia(

@@ -2,85 +2,90 @@
 
 <img src="assets/banner.png" width="740" alt="InstaRush">
 
-**Open Instagram inside the app. Save what's on screen.**
+**Save Instagram photos, reels, stories, and highlights to your Android gallery.**
 
-Photos, reels, active stories and highlights to the `DCIM/InstaRush` album.
-Android 10 or later.
+Share a link from Instagram or browse inside InstaRush. Your downloads appear
+in the **InstaRush** album. Requires Android 10 or later.
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2ea043?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Android%2010%2B-238636?style=flat-square)](#development)
+[![Platform](https://img.shields.io/badge/platform-Android%2010%2B-238636?style=flat-square)](#download)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 
-[Download](#download) · [Features](#features) · [How it works](#how-it-works) ·
-[Architecture](#architecture) · [Development](#development) · [License](#license)
+[Download](#download) · [Quick start](#quick-start) ·
+[Troubleshooting](#troubleshooting) · [Development](#development) · [License](#license)
 
 </div>
 
 ## Download
 
-Download the latest release from [GitHub Releases](https://github.com/Juankyyy/instarush/releases/latest):
-`instarush-vX.Y.Z.apk`, with its matching `.sha256` checksum alongside it.
-Sideload it on an Android 10+ device, or update over a previous installation
-signed with the same key. To build it from source instead, see
-[Development](#development).
+### Install with Obtainium
 
-## Features
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.instarush.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJuankyyy%2Finstarush%22%2C%22author%22%3A%22Juankyyy%22%2C%22name%22%3A%22InstaRush%22%7D">
+  <img src="assets/badge-obtainium.png" width="161" alt="Get it on Obtainium">
+</a>
 
-| Feature | What you get |
-|---|---|
-| **Quick download** | Use **Share → InstaRush** to open a floating window over Instagram. Save a photo, reel or story in one tap, choose an item from a carousel, or browse a profile's photo, active stories and posts. |
-| **In-app Instagram** | Open InstaRush from its icon to paste a link or tap **Abrir Instagram** (Open Instagram) and browse from there. |
-| **Desktop view** | If Instagram's mobile login flow does not load, tap **Ordenador** in the top bar to reload the current page with a desktop user-agent; tap **Móvil** to switch back. |
-| **Save what's on screen** | Leave the media you want visible in the home feed or open its post, reel, story or highlight. Tap **Detectar archivo** (Detect file), then confirm with **Guardar** (Save). In a carousel or highlight, slide to the exact item first. |
-| **Video playback files** | When Instagram's player data identifies the visible video, InstaRush can save a progressive MP4 or join separate video and audio tracks into one MP4 without re-encoding. |
-| **Gallery album** | Saved files land in the `DCIM/InstaRush` album through MediaStore. **Ver archivo** (View file) opens the last saved file. |
-| **Local session** | Sign in with Instagram's own form in the integrated browser; the session stays on this device. **Cuenta → Reabrir último enlace** resumes the last content, and **Cuenta → Borrar sesión local** clears the local session (gallery files are kept). |
-| **Honest failures** | The app distinguishes "nothing visible found", "the page changed during detection", "detected video has no matching file", unsupported playback formats and Instagram rate limits, instead of failing silently. |
+Tap the badge on Android, confirm that you want to add InstaRush, then tap **Install** in Obtainium.
+Obtainium downloads the APK from GitHub Releases and lets you know when an update is available.
+If the badge doesn't open Obtainium, use **Add App** and paste `https://github.com/Juankyyy/instarush`.
 
-## How it works
+### Install manually from GitHub
 
-From Instagram, use **Share → InstaRush**. Swipe a carousel or tap a
-thumbnail, then tap **Descargar selección**. For a shared profile, choose
-**Foto de perfil**, **Historias** or **Publicaciones**. Photo, video and
-story downloads go straight to the InstaRush album. If the window can't
-load all the content, use **Abrir en el navegador**. If no posts appear
-after loading a profile, you can also tap **Reintentar**.
+1. On your Android device, open the [latest release on GitHub](https://github.com/Juankyyy/instarush/releases/latest).
+2. Under **Assets**, download the file ending in `.apk`.
+3. Open the downloaded APK and follow Android's prompts. If Android asks, allow installations from the app
+   you're opening the APK with, then return to the installer.
 
-The window and the in-app browser share the same InstaRush login. If
-Instagram requires authentication, use **Iniciar sesión** in the window or
-**Cuenta → Iniciar sesión** in the browser. Both show Instagram's own form.
+The `.sha256` file is optional and lets you verify the download. To update an existing installation,
+open the new APK the same way; Android requires it to be signed with the same key.
 
-To save while browsing in InstaRush, open the post, reel, carousel, story
-or highlight, leave the file you want on screen, then tap
-**Detectar archivo → Guardar**. **Ver archivo** opens the last saved file.
+## Quick start
 
-InstaRush corrects the story viewer's height when an embedded WebView
-collapses it and clips the close button and the top of the story.
+### From the Instagram app
 
-Besides direct files, InstaRush can save a video when it identifies the
-player's MP4 in the data Instagram uses to play it
-(progressive MP4, or separate video/audio tracks joined without
-re-encoding). Opening a reel by its individual link also lets InstaRush
-match it against the reel code in those data. In the home feed, InstaRush
-can identify a post by the link on its timestamp and use the active
-carousel position to match the selected video. It can also match carousel
-videos when you open the post from a profile. When you open a story from
-the home feed, InstaRush can match the active item before Instagram adds
-its ID to the address. In highlights, InstaRush
-can match a video against the collection and the active item, including
-a highlight with a single item. If the player exposes no compatible
-file, the app tells you.
+1. Open the content you want to save and tap **Share → InstaRush**.
+2. In the download window, select the photo or video you want. For a carousel, swipe to the item you want
+   or tap its thumbnail.
+3. Tap **Descargar** (Download), or **Descargar selección** (Download selection) for a carousel.
+
+From a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
+**Publicaciones** (Posts). In **Destacadas**, open a collection, pick a photo or video, and tap
+**Descargar selección**. Tap **foto de perfil** (Profile photo) next to **@username** to save the
+profile photo from any tab.
+
+### From inside InstaRush
+
+1. Tap **Abrir Instagram** (Open Instagram), or paste an Instagram link and press **Go** or **Enter**
+   on the keyboard.
+2. Leave the photo or video you want on screen. If you're in a carousel or a highlight, go to the
+   exact item first.
+3. Tap **Detectar archivo** (Detect file), then **Guardar** (Save).
+
+Find your downloads in the **InstaRush** album in your gallery (`DCIM/InstaRush`). In the browser,
+**Ver archivo** (View file) opens the last saved file. The gear opens **Ajustes** (Settings), where
+you can reopen your last link and manage your Instagram session. Next to the gear, **Atrás** (Back)
+returns to the previous page when available, and **Recargar** (Reload) refreshes the current page.
 Only save content you own or have permission to save.
 
-**Cuenta → Borrar sesión local** clears the InstaRush session. On older
-Android System WebView versions, the app also explains how to clear the
-remaining web data from Android Settings (update Android System WebView, or
-clear InstaRush storage there).
+## Troubleshooting
+
+- **Instagram asks you to sign in.** Tap **Iniciar sesión** (Sign in) in the download window or
+  **Ajustes → Iniciar sesión** in the browser. Both use Instagram's sign-in page and share a session
+  that stays on your device. If the page won't load in the browser, turn on **Vista de ordenador**
+  (Desktop view) in **Ajustes**. Turn it off to return to mobile view.
+- **The download window can't load the content.** Tap **Reintentar** (Retry) if available, or
+  **Abrir en el navegador** (Open in browser) to try saving it from there.
+- **The browser can't find or save a video.** Wait for it to load, check that your account can view it,
+  and try again with the video still on screen. Some videos aren't available in a format InstaRush can save.
+- **A download fails.** Check your connection and free space. Each download is limited to 512 MB.
+  If Instagram says you're trying too often, try again later.
+- **You want to sign out.** Choose **Ajustes → Borrar sesión local** (Clear local session). Your saved
+  files stay in the gallery. If InstaRush reports that some browsing data remains, update
+  Android System WebView or clear InstaRush's storage in Android Settings.
 
 ## Architecture
 
 ```text
-app/                   Compose (Material 3) UI, browser screen, account menu
+app/                   Compose (Material 3) UI, browser and settings screens
 domain/                pure Kotlin logic, no Android
 platform/              WebView, download, gallery/MediaStore, MP4 mux
 platform/detector-ts/  TypeScript detector, bundled with esbuild into assets
@@ -112,15 +117,6 @@ npm install
 npm run build
 npm run test:ts
 ```
-
-## Troubleshooting
-
-| Symptom | What to check |
-|---|---|
-| Nothing is detected | Wait for the page to finish loading and check that your account can view the content. If the content changed during detection, open the file again and retry. |
-| A video is detected but cannot be saved | The player may only expose a stream that does not match what is on screen, or a playback format InstaRush cannot save yet. The app reports it instead of saving a wrong file. |
-| Saving fails | Check the connection and the available space (downloads are capped at 512 MB). Instagram may also have stopped serving that file: reopen the content and detect it again. |
-| Leftover session or web data | Use **Cuenta → Borrar sesión local**. On older Android System WebView versions, update Android System WebView or clear InstaRush storage from Android Settings. |
 
 ## License
 

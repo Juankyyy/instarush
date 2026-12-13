@@ -9,7 +9,9 @@ data class SharedMedia(
 
 data class SharedPost(val url: String, val previewUrl: String?, val carousel: Boolean, val video: Boolean)
 
-enum class SharedContentKind { Post, Reel, Carousel, Story, Highlight, Stories }
+data class SharedHighlight(val id: String, val title: String?, val previewUrl: String?)
+
+enum class SharedContentKind { Post, Reel, Carousel, Story, Highlight, Stories, HighlightCollection }
 
 sealed interface SharedContent {
     data class Media(
@@ -24,6 +26,7 @@ sealed interface SharedContent {
         val avatar: SharedMedia?,
         val posts: List<SharedPost>,
         val canLoadMore: Boolean,
+        val highlights: List<SharedHighlight> = emptyList(),
     ) : SharedContent
 
     data object Pending : SharedContent

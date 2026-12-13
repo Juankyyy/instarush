@@ -204,6 +204,23 @@ class InstagramUrlPolicyTest {
     }
 
     @Test
+    fun `short highlight links keep the viewer URL and separate the collection from the item`() {
+        val base = "https://www.instagram.com/s/aGlnaGxpZ2h0OjQ1Ng"
+        for (padding in listOf("", "==", "%3D%3d")) {
+            val url = "$base$padding/?story_media_id=101_42"
+            assertEquals(url, InstagramUrlPolicy.extractCanonical("$url&igsh=ignored"))
+            assertEquals(InstagramLinkKind.Highlight, InstagramUrlPolicy.parse(url)?.kind)
+            assertEquals("101_42", InstagramUrlPolicy.parse(url)?.storyMediaId)
+            assertTrue(InstagramUrlPolicy.isContent(url))
+        }
+        assertNull(InstagramUrlPolicy.parse("$base/")?.storyMediaId)
+        assertNull(InstagramUrlPolicy.parse("https://www.instagram.com/stories/highlights/456/")?.storyMediaId)
+        val opaque = "https://www.instagram.com/s/AbC123/?story_media_id=101"
+        assertEquals(InstagramLinkKind.Share, InstagramUrlPolicy.parse(opaque)?.kind)
+        assertFalse(InstagramUrlPolicy.isContent(opaque))
+    }
+
+    @Test
     fun `challenge and checkpoint need a segment boundary`() {
         // Perfiles con nombre que empieza por challenge/checkpoint: son perfiles.
         assertEquals(

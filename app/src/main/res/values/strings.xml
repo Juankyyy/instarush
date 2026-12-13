@@ -1,20 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">InstaRush</string>
-    <string name="account">Cuenta</string>
-    <string name="desktop_mode">Ordenador</string>
-    <string name="mobile_mode">Móvil</string>
+    <string name="settings">Ajustes</string>
+    <string name="settings_browser">Navegador</string>
+    <string name="settings_account">Cuenta de Instagram</string>
+    <string name="back">Volver</string>
+    <string name="browser_back">Atrás</string>
+    <string name="reload_page">Recargar</string>
+    <string name="desktop_mode">Vista de ordenador</string>
+    <string name="desktop_mode_active">Usando la vista de ordenador</string>
+    <string name="mobile_mode_active">Usando la vista móvil</string>
+    <string name="desktop_mode_unavailable">Disponible al abrir Instagram</string>
     <string name="link_hint">Enlace de Instagram</string>
-    <string name="open_link">Abrir</string>
     <string name="open_instagram">Abrir Instagram</string>
     <string name="start_title">Guarda lo que estás viendo</string>
-    <string name="start_body">Abre Instagram aquí o pega un enlace para navegar. Para descargar desde Instagram, usa Compartir → InstaRush.</string>
+    <string name="start_body">Abre Instagram y elige la foto o el vídeo que quieras guardar.</string>
     <string name="initial_status">La sesión se mantiene en este dispositivo.</string>
     <string name="visible_status">Deja en pantalla el archivo que quieras guardar.</string>
     <string name="detect">Detectar archivo</string>
     <string name="invalid_link">Pega un enlace HTTPS de un perfil, publicación, reel, story o destacada de Instagram.</string>
     <string name="open_item">Abre una publicación, reel, story o destacada. En un carrusel, desliza hasta el archivo que quieras guardar.</string>
-    <string name="login_needed">Instagram pide iniciar sesión para continuar. Usa Cuenta → Iniciar sesión.</string>
+    <string name="login_needed">Instagram pide iniciar sesión para continuar. Usa Ajustes → Iniciar sesión.</string>
     <string name="challenge">Completa la verificación que muestra Instagram y vuelve a abrir el enlace.</string>
     <string name="no_media">No se encontró un archivo visible. Espera a que cargue o comprueba que tu cuenta puede ver este contenido.</string>
     <string name="stream_only">Se detectó el vídeo, pero no se encontró un archivo que corresponda a lo que estás viendo.</string>
@@ -46,8 +52,10 @@
     <string name="file_format">El servidor no devolvió una foto o un vídeo en un formato compatible.</string>
     <string name="save_failed">No se pudo guardar el archivo. Comprueba la conexión y el espacio disponible.</string>
     <string name="sign_in">Iniciar sesión</string>
+    <string name="sign_in_summary">Abrir Instagram para iniciar sesión</string>
     <string name="reopen">Reabrir último enlace</string>
     <string name="sign_out">Borrar sesión local</string>
+    <string name="sign_out_summary">Los archivos guardados se conservan</string>
     <string name="sign_out_body">Se cerrará la sesión en esta app. Los archivos de la galería se conservarán.</string>
     <string name="clear">Borrar</string>
     <string name="signed_out">Se borraron la sesión y los datos de navegación de esta app.</string>
@@ -60,10 +68,11 @@
     <string name="share_carousel">Carrusel</string>
     <string name="share_story">Historia</string>
     <string name="share_highlight">Historia destacada</string>
+    <string name="share_highlights">Destacadas</string>
     <string name="share_post">Publicación</string>
     <string name="share_reel">Reel</string>
     <string name="share_profile">Perfil</string>
-    <string name="share_avatar">Foto de perfil</string>
+    <string name="share_avatar">foto de perfil</string>
     <string name="share_stories">Historias</string>
     <string name="share_posts">Publicaciones</string>
     <string name="share_close">Cerrar ventana</string>
@@ -74,6 +83,8 @@
     <string name="share_previous_slide">Elemento anterior</string>
     <string name="share_next_slide">Elemento siguiente</string>
     <string name="share_story_item">Historia %1$d</string>
+    <string name="share_highlight_item">Destacada %1$d</string>
+    <string name="share_highlight_story_item">Historia destacada %1$d</string>
     <string name="share_post_item">Publicación %1$d</string>
     <string name="share_username">\@%1$s</string>
     <string name="share_video">Vídeo</string>
@@ -94,5 +105,6 @@
     <string name="share_not_available">No se pudo cargar el contenido disponible para esta sesión.</string>
     <string name="share_partial">Algunos elementos no están disponibles en la ventana rápida.</string>
     <string name="share_no_posts">No se encontraron publicaciones accesibles.</string>
+    <string name="share_no_highlights">No se encontraron historias destacadas accesibles.</string>
     <string name="share_loading_posts">Cargando más publicaciones…</string>
 </resources>

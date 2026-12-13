@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.model.PageStatus
 import com.instarush.domain.model.SharedContent
+import com.instarush.domain.model.SharedContentKind
+import com.instarush.domain.model.SharedHighlight
 import com.instarush.domain.model.SharedMedia
 import com.instarush.domain.model.SharedPost
 import com.instarush.domain.policy.InstagramLinkKind
@@ -21,15 +23,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
-internal enum class ProfileTab { Photo, Stories, Posts }
-internal enum class ShareIssue { InvalidLink, Login, Challenge, RateLimit, PageError, NotAvailable, NoPosts }
+internal enum class ProfileTab { Stories, Posts, Highlights }
+internal enum class ShareIssue { InvalidLink, Login, Challenge, RateLimit, PageError, NotAvailable, NoPosts, NoHighlights }
 
 internal data class QuickShareState(
     val media: SharedContent.Media? = null,
     val profile: SharedContent.Profile? = null,
     val stories: SharedContent.Media? = null,
     val tab: ProfileTab = ProfileTab.Posts,
-    val showingPost: Boolean = false,
+    val showingDetail: Boolean = false,
     val selectedIndex: Int = 0,
     val selectedStory: Int = 0,
     val selectedPost: SharedPost? = null,
@@ -39,11 +41,15 @@ internal data class QuickShareState(
     val authenticating: Boolean = false,
     val busy: Boolean = false,
     val download: DownloadUiState = DownloadUiState.Idle,
+    val avatarDownload: DownloadUiState = DownloadUiState.Idle,
 ) {
+    val canDownloadAvatar: Boolean
+        get() = profile?.avatar?.candidate != null && !showingDetail && !authenticating && !busy &&
+            avatarDownload !is DownloadUiState.Running && avatarDownload !is DownloadUiState.Completed
+
     val selectedMedia: SharedMedia?
         get() = when {
-            showingPost || profile == null -> media?.items?.getOrNull(selectedIndex)
-            tab == ProfileTab.Photo -> profile.avatar
+            showingDetail || profile == null -> media?.items?.getOrNull(selectedIndex)
             tab == ProfileTab.Stories -> stories?.items?.getOrNull(selectedStory)
             else -> null
         }
@@ -51,10 +57,10 @@ internal data class QuickShareState(
 
 internal class QuickShareViewModel(
     private val savedState: SavedStateHandle,
-    globalDownload: StateFlow<DownloadUiState>,
+    private val globalDownload: StateFlow<DownloadUiState>,
     private val startDownload: (DownloadRequest) -> StateFlow<DownloadUiState>?,
 ) : ViewModel() {
-    private enum class Destination { Root, Post, Stories }
+    private enum class Destination { Root, Post, Stories, Highlight }
 
     private var root: String? = savedState[ROOT]
     private var target: String? = root
@@ -110,7 +116,7 @@ internal class QuickShareViewModel(
 
     fun select(index: Int) {
         val current = _state.value
-        if (current.profile != null && !current.showingPost && current.tab == ProfileTab.Stories) {
+        if (current.profile != null && !current.showingDetail && current.tab == ProfileTab.Stories) {
             if (current.stories?.items?.indices?.contains(index) != true) return
             _state.update { it.copy(selectedStory = index) }
         } else {
@@ -126,21 +132,35 @@ internal class QuickShareViewModel(
 
     fun openPost() {
         val post = _state.value.selectedPost ?: return
-        _state.update { it.copy(showingPost = true, issue = null, media = null, loadingMore = false) }
+        _state.update { it.copy(showingDetail = true, issue = null, media = null, loadingMore = false) }
         target = post.url
         destination = Destination.Post
         resolve()
     }
 
+    fun openHighlight(collection: SharedHighlight) {
+        val current = _state.value
+        if (current.showingDetail || current.tab != ProfileTab.Highlights ||
+            current.profile?.highlights?.contains(collection) != true
+        ) return
+        _state.update { it.copy(showingDetail = true, issue = null, media = null, loadingMore = false) }
+        target = "${InstagramUrlPolicy.HOME}stories/highlights/${collection.id}/"
+        destination = Destination.Highlight
+        showSelectedDownload()
+        resolve()
+    }
+
     fun tab(tab: ProfileTab) {
         val profile = _state.value.profile ?: return
-        if (tab == _state.value.tab) return
+        if (tab == _state.value.tab || _state.value.showingDetail) return
         pageJob?.cancel()
         _state.update { it.copy(tab = tab, loading = false, issue = null, loadingMore = false) }
         destination = if (tab == ProfileTab.Stories) Destination.Stories else Destination.Root
         target = if (tab == ProfileTab.Stories) "${InstagramUrlPolicy.HOME}stories/${profile.username}/" else root
         showSelectedDownload()
-        if (tab == ProfileTab.Stories && _state.value.stories == null) resolve()
+        if ((tab == ProfileTab.Stories && _state.value.stories == null) ||
+            (tab == ProfileTab.Highlights && profile.highlights.isEmpty())
+        ) resolve()
     }
 
     fun back(): Boolean {
@@ -149,11 +169,11 @@ internal class QuickShareViewModel(
             retry()
             return true
         }
-        if (!_state.value.showingPost) return false
+        if (!_state.value.showingDetail) return false
         pageJob?.cancel()
         target = root
         destination = Destination.Root
-        _state.update { it.copy(showingPost = false, media = null, issue = null, loading = false) }
+        _state.update { it.copy(showingDetail = false, media = null, issue = null, loading = false) }
         showSelectedDownload()
         return true
     }
@@ -196,7 +216,7 @@ internal class QuickShareViewModel(
         val current = _state.value
         val previous = current.profile ?: return
         val session = page ?: return
-        if (!previous.canLoadMore || current.loadingMore || current.showingPost || current.tab != ProfileTab.Posts) {
+        if (!previous.canLoadMore || current.loadingMore || current.showingDetail || current.tab != ProfileTab.Posts) {
             return
         }
         val url = "${InstagramUrlPolicy.HOME}${previous.username}/"
@@ -207,14 +227,16 @@ internal class QuickShareViewModel(
             session.load(url)
         }
         pageJob = viewModelScope.launch {
+            var collected = previous
             repeat(PAGINATION_ATTEMPTS) {
                 val next = session.inspect(url, morePosts = true) as? SharedContent.Profile
-                if (next != null) {
+                if (next != null && next.username.equals(previous.username, ignoreCase = true)) {
+                    collected = mergeProfile(next, collected)
                     val merged = (previous.posts + next.posts).associateBy(SharedPost::url).values.take(MAX_POSTS)
                     if (merged.size > previous.posts.size) {
                         _state.update {
                             it.copy(
-                                profile = next.copy(
+                                profile = collected.copy(
                                     posts = merged,
                                     canLoadMore = next.canLoadMore && merged.size < MAX_POSTS,
                                 ),
@@ -226,29 +248,46 @@ internal class QuickShareViewModel(
                 }
                 delay(400)
             }
-            _state.update { it.copy(profile = previous.copy(canLoadMore = false), loadingMore = false) }
+            _state.update {
+                it.copy(profile = collected.copy(posts = previous.posts, canLoadMore = false), loadingMore = false)
+            }
         }
     }
 
     fun downloadSelected() {
         val current = _state.value
-        val candidate = current.selectedMedia?.candidate ?: return
+        val asset = current.selectedMedia ?: return
         val key = fileKey() ?: return
-        if (current.busy || current.loading || current.authenticating ||
-            current.download is DownloadUiState.Completed
+        if (current.loading || current.authenticating ||
+            current.download is DownloadUiState.Completed || current.download is DownloadUiState.Running
+        ) return
+        trackDownload(asset) { update ->
+            selectedFile = key
+            lastDownload = update
+            showSelectedDownload()
+        }
+    }
+
+    fun downloadAvatar() {
+        val current = _state.value
+        if (!current.canDownloadAvatar) return
+        val avatar = current.profile?.avatar ?: return
+        trackDownload(avatar) { update -> _state.update { it.copy(avatarDownload = update) } }
+    }
+
+    private fun trackDownload(asset: SharedMedia, onUpdate: (DownloadUiState) -> Unit) {
+        val candidate = asset.candidate ?: return
+        // Let the previous handle deliver its result before replacing its observer.
+        if (globalDownload.value is DownloadUiState.Running || lastDownload is DownloadUiState.Running ||
+            _state.value.avatarDownload is DownloadUiState.Running
         ) return
         val tracked = startDownload(candidate.toDownloadRequest()) ?: return
-        selectedFile = key
-        lastDownload = tracked.value
-        showSelectedDownload()
         downloadJob?.cancel()
         val downloadId = ++downloadGeneration
+        onUpdate(tracked.value)
         downloadJob = viewModelScope.launch {
             tracked.collect { update ->
-                if (downloadId == downloadGeneration) {
-                    lastDownload = update
-                    showSelectedDownload()
-                }
+                if (downloadId == downloadGeneration) onUpdate(update)
             }
         }
     }
@@ -263,7 +302,7 @@ internal class QuickShareViewModel(
         session.load(link)
         pageJob = viewModelScope.launch {
             var partial: SharedContent.Media? = null
-            var emptyProfile: SharedContent.Profile? = null
+            var observedProfile: SharedContent.Profile? = null
             var identity = link
             var firstPartialAt: Int? = null
             var loginHints = 0
@@ -287,10 +326,14 @@ internal class QuickShareViewModel(
                     val redirected = InstagramUrlPolicy.parse(snap.url)
                     if (redirected != null && redirected.kind in RESOLVED_LINKS) identity = redirected.canonical
                 }
-                val content = session.inspect(identity, requested == Destination.Stories)
+                val content = session.inspect(identity, requested == Destination.Stories || requested == Destination.Highlight)
                 loginHints = if (content == SharedContent.LoginRequired) loginHints + 1 else 0
                 when (content) {
                     is SharedContent.Media -> {
+                        if (requested == Destination.Highlight && content.kind != SharedContentKind.HighlightCollection) {
+                            delay(250)
+                            return@repeat
+                        }
                         if (!content.incomplete) {
                             display(content, requested)
                             return@launch
@@ -312,14 +355,22 @@ internal class QuickShareViewModel(
                         }
                     }
                     is SharedContent.Profile -> {
-                        val knownAvatar = emptyProfile?.takeIf { it.username == content.username }?.avatar
-                        val profile = content.copy(avatar = content.avatar ?: knownAvatar)
-                        if (profile.posts.isNotEmpty()) {
+                        if (requested != Destination.Root) {
+                            delay(250)
+                            return@repeat
+                        }
+                        val profile = mergeProfile(content, observedProfile)
+                        val ready = if (_state.value.tab == ProfileTab.Highlights) {
+                            profile.highlights.isNotEmpty()
+                        } else {
+                            profile.posts.isNotEmpty()
+                        }
+                        if (ready) {
                             displayProfile(profile)
                             return@launch
                         }
-                        // Instagram can render the profile header before its first grid of posts.
-                        emptyProfile = profile
+                        // The header can appear before the profile's requested section.
+                        observedProfile = profile
                     }
                     SharedContent.LoginRequired -> {
                         if (loginHints >= LOGIN_HINT_ATTEMPTS) {
@@ -335,7 +386,7 @@ internal class QuickShareViewModel(
                 }
                 delay(250)
             }
-            val profile = emptyProfile
+            val profile = observedProfile
             if (profile != null && partial == null) displayProfile(profile) else finishResolution(partial, requested)
         }
     }
@@ -343,15 +394,36 @@ internal class QuickShareViewModel(
     private fun displayProfile(profile: SharedContent.Profile) {
         loadedUrl = "${InstagramUrlPolicy.HOME}${profile.username}/"
         _state.update { current ->
-            val knownAvatar = current.profile
-                ?.takeIf { it.username.equals(profile.username, ignoreCase = true) }
-                ?.avatar
+            val previous = current.profile?.takeIf { it.username.equals(profile.username, ignoreCase = true) }
+            val refreshed = mergeProfile(profile, previous)
+            val merged = if (current.tab == ProfileTab.Highlights && previous?.posts?.isNotEmpty() == true) {
+                refreshed.copy(posts = previous.posts, canLoadMore = previous.canLoadMore)
+            } else {
+                refreshed
+            }
             current.copy(
-                profile = profile.copy(avatar = profile.avatar ?: knownAvatar),
-                selectedPost = profile.posts.firstOrNull(),
+                profile = merged,
+                selectedPost = merged.posts.firstOrNull { it.url == current.selectedPost?.url }
+                    ?: merged.posts.firstOrNull(),
                 loading = false,
             )
         }
+        showSelectedDownload()
+    }
+
+    private fun mergeProfile(profile: SharedContent.Profile, previous: SharedContent.Profile?): SharedContent.Profile {
+        if (previous == null || !previous.username.equals(profile.username, ignoreCase = true)) return profile
+        val knownHighlights = previous.highlights.associateBy(SharedHighlight::id)
+        val highlights = profile.highlights.map { current ->
+            val known = knownHighlights[current.id]
+            current.copy(title = current.title ?: known?.title, previewUrl = current.previewUrl ?: known?.previewUrl)
+        }
+        return profile.copy(
+            avatar = profile.avatar ?: previous.avatar,
+            posts = profile.posts.ifEmpty { previous.posts },
+            canLoadMore = if (profile.posts.isEmpty()) previous.canLoadMore else profile.canLoadMore,
+            highlights = (highlights + previous.highlights).distinctBy(SharedHighlight::id).take(MAX_HIGHLIGHTS),
+        )
     }
 
     private fun finishResolution(partial: SharedContent.Media?, requested: Destination) {
@@ -386,6 +458,7 @@ internal class QuickShareViewModel(
     private companion object {
         const val ROOT = "shareRoot"
         const val MAX_POSTS = 160
+        const val MAX_HIGHLIGHTS = 160
         const val RESOLUTION_ATTEMPTS = 36
         const val PARTIAL_WAIT_ATTEMPTS = 4
         const val LOGIN_HINT_ATTEMPTS = 4
