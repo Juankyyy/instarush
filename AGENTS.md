@@ -68,6 +68,10 @@ gh release edit vX.Y.Z --title "vX.Y.Z - The <Tema> Update" --notes-file <UTF-8 
 
 Detalles:
 
+- Gradle genera la APK debug en `app/build/outputs/apk/debug/app-debug.apk`.
+  Guarda las copias para probar en dispositivo en `artifacts/debug/` (ignorado
+  por Git), con un nombre como `instarush-<motivo>-debug.apk`. No dejes copias
+  en la raíz del repositorio.
 - No hay tarea de formateo configurada (sin ktlint/spotless/detekt): se
   sigue `.editorconfig` (UTF-8/LF; indentación de 4 en Kotlin, 2 en
   TS/JSON/TOML/XML/MD; máximo 120 columnas en Kotlin).
