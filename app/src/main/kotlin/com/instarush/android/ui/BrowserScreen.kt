@@ -117,7 +117,7 @@ fun BrowserScreen(
             .windowInsetsPadding(WindowInsets.systemBars)
             .imePadding(),
     ) {
-        // Barra superior: identidad + Cuenta.
+        // Barra superior: identidad + Vista ordenador/móvil + Cuenta.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,6 +137,16 @@ fun BrowserScreen(
                     .weight(1f)
                     .padding(start = 10.dp),
             )
+            TextButton(
+                onClick = viewModel::onToggleDesktopMode,
+                enabled = state.phase == BrowserPhase.Browsing && !state.clearing,
+            ) {
+                Text(
+                    stringResource(
+                        if (state.desktopMode) R.string.mobile_mode else R.string.desktop_mode,
+                    ),
+                )
+            }
             TextButton(
                 onClick = viewModel::onAccountPressed,
                 enabled = !state.clearing,

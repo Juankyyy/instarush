@@ -53,6 +53,8 @@ data class BrowserUiState(
     val isContentPage: Boolean = false,
     /** true mientras la descarga en curso sea de pistas separadas (story). */
     val pendingTracks: Boolean = false,
+    /** «Vista ordenador»: current page rendered with a desktop user-agent. */
+    val desktopMode: Boolean = false,
 ) {
     val isDownloading: Boolean get() = download is DownloadUiState.Running
 
@@ -153,6 +155,14 @@ class BrowserViewModel(
                 if (ports != null && ports !== lastPorts) {
                     val previous = lastPorts
                     lastPorts = ports
+                    // A fresh session (rotation) starts in mobile mode: reapply
+                    // desktop mode (and reload what it restored) if it was on.
+                    // Never during a session erase: that reload would revive
+                    // the page the user just asked to erase.
+                    if (_uiState.value.desktopMode && !_uiState.value.clearing) {
+                        ports.browser.setDesktopMode(true)
+                        ports.browser.reload()
+                    }
                     if (previous != null && _uiState.value.clearing) {
                         performErase(ports)
                     }
@@ -418,6 +428,17 @@ class BrowserViewModel(
         _uiState.update { it.copy(accountOpen = false) }
     }
 
+    /** Toggles desktop rendering of the current page and reloads it. */
+    fun onToggleDesktopMode() {
+        val state = _uiState.value
+        if (state.clearing || state.phase != BrowserPhase.Browsing) return
+        val ports = sessions.value ?: return
+        val next = !state.desktopMode
+        _uiState.update { it.copy(desktopMode = next) }
+        ports.browser.setDesktopMode(next)
+        ports.browser.reload()
+    }
+
     fun onSignInPressed() {
         _uiState.update { it.copy(accountOpen = false) }
         val ports = sessions.value ?: return
@@ -470,9 +491,12 @@ class BrowserViewModel(
             if (generation != eraseGeneration.get()) return@launch
             suppressStaleTerminal = true
             savedStateHandle[KEY_LAST_LINK] = null
+            // Desktop mode does not survive a session erase.
+            ports.browser.setDesktopMode(false)
             _uiState.update {
                 it.copy(
                     clearing = false,
+                    desktopMode = false,
                     phase = BrowserPhase.Welcome,
                     accountOpen = false,
                     candidate = null,
