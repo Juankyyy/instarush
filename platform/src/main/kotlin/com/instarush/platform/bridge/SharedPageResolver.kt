@@ -6,6 +6,7 @@ import com.instarush.domain.model.MediaKind
 import com.instarush.domain.model.PageStatus
 import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.SharedContentKind
+import com.instarush.domain.model.SharedHighlight
 import com.instarush.domain.model.SharedMedia
 import com.instarush.domain.model.SharedPost
 import com.instarush.domain.policy.DownloadRequestPolicy
@@ -100,6 +101,7 @@ internal object SharedPayloadMapper {
             "carousel" -> SharedContentKind.Carousel
             "story" -> SharedContentKind.Story
             "highlight" -> SharedContentKind.Highlight
+            "highlightCollection" -> SharedContentKind.HighlightCollection
             "stories" -> SharedContentKind.Stories
             else -> return SharedContent.Pending
         }
@@ -107,13 +109,13 @@ internal object SharedPayloadMapper {
             SharedContentKind.Post, SharedContentKind.Carousel -> InstagramLinkKind.Post
             SharedContentKind.Reel -> InstagramLinkKind.Reel
             SharedContentKind.Story, SharedContentKind.Stories -> InstagramLinkKind.Story
-            SharedContentKind.Highlight -> InstagramLinkKind.Highlight
+            SharedContentKind.Highlight, SharedContentKind.HighlightCollection -> InstagramLinkKind.Highlight
         }
         if (InstagramUrlPolicy.parse(page)?.kind != expectedRoute) return SharedContent.Pending
         val array = json.optJSONArray("items") ?: return SharedContent.Pending
         val range = when (kind) {
             SharedContentKind.Carousel -> 2..20
-            SharedContentKind.Stories -> 1..64
+            SharedContentKind.Stories, SharedContentKind.HighlightCollection -> 1..64
             else -> 1..1
         }
         if (array.length() !in range) return SharedContent.Pending
@@ -145,7 +147,14 @@ internal object SharedPayloadMapper {
             val url = "https://${InstagramUrlPolicy.WWW_HOST}$path"
             SharedPost(url, preview(post), post.optBoolean("carousel"), post.optBoolean("video"))
         }.distinctBy(SharedPost::url)
-        return SharedContent.Profile(username, avatar, posts, json.optBoolean("canLoadMore"))
+        val rawHighlights = json.optJSONArray("highlights") ?: JSONArray()
+        val highlights = (0 until rawHighlights.length().coerceAtMost(160)).mapNotNull { index ->
+            val collection = rawHighlights.optJSONObject(index) ?: return@mapNotNull null
+            val id = collection.optString("id").takeIf(HIGHLIGHT_ID::matches) ?: return@mapNotNull null
+            val title = (collection.opt("title") as? String)?.trim()?.take(120)?.takeIf(String::isNotEmpty)
+            SharedHighlight(id, title, preview(collection))
+        }.distinctBy(SharedHighlight::id)
+        return SharedContent.Profile(username, avatar, posts, json.optBoolean("canLoadMore"), highlights)
     }
 
     private fun asset(json: JSONObject?): SharedMedia? {
@@ -170,6 +179,7 @@ internal object SharedPayloadMapper {
         json.optString("previewUrl").takeIf(MediaUrlPolicy::isProgressiveMediaUrl)
 
     private val POST_PATH = Regex("/(?:p|reel)/[A-Za-z0-9_-]{1,64}/")
+    private val HIGHLIGHT_ID = Regex("[0-9]{1,30}")
     private val ASSET_ID = Regex("[A-Za-z0-9_.-]{1,64}")
     private const val MAX_PAYLOAD_CHARS = 1_600_000
 }

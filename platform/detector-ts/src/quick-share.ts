@@ -1,15 +1,21 @@
 import { detectVisible, loginFormVisible } from "./detector.ts";
 import { activeSegmentInfo, permalinkSlideIndex, timestampShortcode, type QuickShareRegistry } from "./story-registry.ts";
-import { POST_ROUTE, STORY_ROUTE, sharedSlideIndex, type ShareAsset, type SharePost } from "./share-metadata.ts";
+import {
+  MAX_PROFILE_HIGHLIGHTS, POST_ROUTE, STORY_ROUTE, sharedSlideIndex,
+  type ShareAsset, type ShareHighlight, type SharePost,
+} from "./share-metadata.ts";
 import { mediaId, progressiveUrl } from "./shared.ts";
 import { highlightIdFromPath } from "./story-route.ts";
 
 type Selection = { asset: ShareAsset; element: HTMLImageElement | HTMLVideoElement };
-type Kind = "post" | "reel" | "story" | "highlight" | "carousel" | "stories";
+type Kind = "post" | "reel" | "story" | "highlight" | "carousel" | "stories" | "highlightCollection";
 type ShareResolution =
   | { status: "pending" | "login" | "unsupported" }
   | { status: "media"; kind: Kind; selectedIndex: number; items: ShareAsset[]; incomplete: boolean }
-  | { status: "profile"; username: string; avatar: ShareAsset | null; posts: SharePost[]; canLoadMore: boolean };
+  | {
+    status: "profile"; username: string; avatar: ShareAsset | null; posts: SharePost[];
+    canLoadMore: boolean; highlights: ShareHighlight[];
+  };
 
 function originUrl(value: string): URL | undefined {
   try {
@@ -121,6 +127,21 @@ export function activeStoryOrder(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+/** Route-local network lists also need direct evidence tying an item to the viewer. */
+export function confirmedHighlightOrder(
+  pool: string[][],
+  position: { count: number; index: number },
+  active: Pick<ShareAsset, "kind" | "previewUrl"> & { id?: string },
+  assetFor: (id: string) => ShareAsset | undefined,
+): string[] | undefined {
+  const order = activeStoryOrder(pool, position, active, assetFor);
+  const id = order?.[position.index];
+  if (!id) return undefined;
+  const asset = assetFor(id);
+  if (active.id === id || samePreview(asset?.previewUrl, active.previewUrl) ||
+    samePreview(asset?.url, active.previewUrl)) return order;
+}
+
 function story(
   target: URL, owner: string, routeId: string | undefined, allStories: boolean, registry?: QuickShareRegistry,
 ): ShareResolution {
@@ -138,6 +159,7 @@ function story(
     : inCollection(id) || registry?.metadata.owner(id) === owner;
   const known = requestedId && relevant(requestedId) ? registry?.metadata.asset(requestedId) : undefined;
   const kind = highlight ? "highlight" : "story";
+  const collectionKind = highlight ? "highlightCollection" : "stories";
   if (!allStories && known?.url) return media(kind, [known]);
   if (!allStories && !requestedId && list?.length === 1) {
     const only = registry?.metadata.asset(list[0]);
@@ -145,7 +167,7 @@ function story(
   }
   if (allStories && list) {
     const items = list.map(id => registry?.metadata.asset(id));
-    if (items.every(item => item?.url)) return media("stories", items);
+    if (items.every(item => item?.url)) return media(collectionKind, items);
   }
 
   const current = visibleSelection();
@@ -153,9 +175,17 @@ function story(
   const domId = mediaId(node?.getAttribute("data-story-id") ?? node?.getAttribute("data-media-id"));
   const itemId = highlight && domId === routeId ? null : domId;
   const segment = current && activeSegmentInfo(current.element, true);
-  const order = list ?? (allStories && pool && current && segment
-    ? activeStoryOrder(pool, segment, { ...current.asset, id: itemId ?? undefined }, id => registry?.metadata.asset(id))
-    : undefined);
+  let order = list;
+  if (!order && allStories && current && segment && registry) {
+    const active = { ...current.asset, id: itemId ?? undefined };
+    const assetFor = (id: string) => registry.metadata.asset(id);
+    if (pool) {
+      order = activeStoryOrder(pool, segment, active, assetFor);
+    } else if (highlight && pool === undefined && routeId) {
+      const generic = registry.genericHighlightLists(routeId);
+      if (generic) order = confirmedHighlightOrder(generic, segment, active, assetFor);
+    }
+  }
   const segmentId = segment && order?.length === segment.count && segment.index >= 0 ? order[segment.index] : undefined;
   const identified = itemId ?? segmentId;
   const identifiedAsset = identified ? registry?.metadata.asset(identified) : undefined;
@@ -174,11 +204,14 @@ function story(
       return !asset?.url && currentMatches && hasIdentity && id === identified
         ? { ...current.asset, id } : asset;
     });
-    return media("stories", items);
+    const firstReady = highlight ? items.findIndex(item => item?.url) : 0;
+    return media(collectionKind, items, Math.max(0, firstReady));
   }
   if (currentMatches && (requestedId ? hasIdentity && identified === requestedId : hasIdentity || hasViewer)) {
+    // An ambiguous collection cannot identify this item using its progress bar alone.
+    if (allStories && highlight && pool !== undefined && !hasIdentity) return { status: "pending" };
     const active = identified && identifiedAsset?.url ? identifiedAsset : { ...current.asset, id: identified ?? "active" };
-    return media(allStories ? "stories" : kind, [active], 0, allStories);
+    return media(allStories ? collectionKind : kind, [active], 0, allStories);
   }
   return { status: "pending" };
 }
@@ -196,10 +229,30 @@ function profile(owner: string, more: boolean, registry?: QuickShareRegistry): S
   const avatar: ShareAsset | null = data?.avatar ??
     (avatarUrl ? { id: owner, kind: "image", url: avatarUrl, previewUrl: avatarUrl } : null);
   const posts = new Map<string, SharePost>(data?.posts);
+  const metadataHighlights = new Map(
+    Array.from(registry?.metadata.profileHighlights(owner) ?? [], highlight => [highlight.id, highlight] as const),
+  );
+  const highlights = new Map<string, ShareHighlight>();
   for (const anchor of Array.from(root.querySelectorAll<HTMLAnchorElement>("a[href]")).slice(0, 1500)) {
-    if (posts.size >= 160 || anchor.closest("nav, header, aside, footer, [role=dialog]")) continue;
-    const route = originUrl(anchor.href)?.pathname.match(POST_ROUTE);
+    if (anchor.closest("nav, aside, footer, [role=dialog]")) continue;
+    const path = originUrl(anchor.href)?.pathname;
+    if (!path) continue;
     const picture = anchor.querySelector("img");
+    const highlightId = highlightIdFromPath(path);
+    if (highlightId) {
+      if (highlights.size < MAX_PROFILE_HIGHLIGHTS && !highlights.has(highlightId) &&
+        !anchor.closest("dialog, article, [role=article]")) {
+        const known = metadataHighlights.get(highlightId);
+        highlights.set(highlightId, {
+          id: highlightId,
+          title: known?.title || (anchor.textContent?.trim() || anchor.getAttribute("aria-label")?.trim())?.slice(0, 120),
+          previewUrl: known?.previewUrl ?? progressiveUrl(picture?.currentSrc || picture?.src, location.href) ?? undefined,
+        });
+      }
+      continue;
+    }
+    if (posts.size >= 160 || anchor.closest("header")) continue;
+    const route = path.match(POST_ROUTE);
     if (!route || !picture || (route[1] && route[1].toLowerCase() !== owner)) continue;
     const [, , type, code] = route;
     const post = registry?.metadata.publication(code);
@@ -215,8 +268,15 @@ function profile(owner: string, more: boolean, registry?: QuickShareRegistry): S
       video: previous?.video === true || type !== "p" || !!(firstId && registry?.metadata.asset(firstId)?.kind === "video"),
     });
   }
-  if (!avatar && !posts.size && !root.querySelector("header")) return { status: "pending" };
-  return { status: "profile", username: owner, avatar, posts: [...posts.values()], canLoadMore: posts.size > 0 && posts.size < 160 };
+  for (const highlight of metadataHighlights.values()) {
+    if (highlights.size >= MAX_PROFILE_HIGHLIGHTS) break;
+    if (!highlights.has(highlight.id)) highlights.set(highlight.id, highlight);
+  }
+  if (!avatar && !posts.size && !highlights.size && !root.querySelector("header")) return { status: "pending" };
+  return {
+    status: "profile", username: owner, avatar, posts: [...posts.values()],
+    canLoadMore: posts.size > 0 && posts.size < 160, highlights: [...highlights.values()],
+  };
 }
 
 export function resolveSharedPage(

@@ -263,7 +263,7 @@ function scan(root: unknown, fromNetwork = false, collectionId?: string | null):
 function scanText(text: string | null | undefined, fromNetwork = false, collectionId?: string | null): void {
   if (!text || text.length > LIMIT_BYTES) return;
   if (!/(video_versions|video_url|dash_manifest)/.test(text) &&
-    !(shareMetadata && /(image_versions2|display_url|display_src|carousel_media|sidecar|profile_pic|user_reel)/.test(text))) {
+    !(shareMetadata && /(image_versions2|display_url|display_src|carousel_media|sidecar|profile_pic|user_reel|highlight|GraphHighlightReel)/.test(text))) {
     return;
   }
   const json = text.replace(/^\s*for\s*\(;;\);\s*/, "");
@@ -288,7 +288,10 @@ function metadataResponse(value: string): boolean {
     return (
       url.origin === location.origin &&
       (/^\/(?:graphql\/query|api\/graphql|api\/v1\/feed\/reels_media)(?:\/|$)/.test(url.pathname) ||
-        (!!shareMetadata && /^\/api\/v1\/(?:users\/web_profile_info|feed\/user)(?:\/|$)/.test(url.pathname)))
+        (!!shareMetadata && (
+          /^\/api\/v1\/(?:users\/web_profile_info|feed\/user)(?:\/|$)/.test(url.pathname) ||
+          /^\/api\/v1\/highlights\/\d{1,30}\/highlights_tray\/?$/.test(url.pathname)
+        )))
     );
   } catch {
     return false;
@@ -659,6 +662,7 @@ export interface QuickShareRegistry {
   metadata: ShareMetadata;
   storyLists: (owner: string) => string[][] | null | undefined;
   highlightLists: (collection: string) => string[][] | null | undefined;
+  genericHighlightLists: (collection: string) => string[][] | undefined;
 }
 
 declare global {
@@ -691,6 +695,7 @@ export function installStoryRegistry(): void {
           metadata,
           storyLists: owner => storyLists.get(owner),
           highlightLists: collection => highlightLists.get(collection),
+          genericHighlightLists: collection => highlightGeneric.get(collection),
         };
       },
     });

@@ -60,10 +60,11 @@
     <string name="share_carousel">Carrusel</string>
     <string name="share_story">Historia</string>
     <string name="share_highlight">Historia destacada</string>
+    <string name="share_highlights">Destacadas</string>
     <string name="share_post">Publicación</string>
     <string name="share_reel">Reel</string>
     <string name="share_profile">Perfil</string>
-    <string name="share_avatar">Foto de perfil</string>
+    <string name="share_avatar">foto de perfil</string>
     <string name="share_stories">Historias</string>
     <string name="share_posts">Publicaciones</string>
     <string name="share_close">Cerrar ventana</string>
@@ -74,6 +75,8 @@
     <string name="share_previous_slide">Elemento anterior</string>
     <string name="share_next_slide">Elemento siguiente</string>
     <string name="share_story_item">Historia %1$d</string>
+    <string name="share_highlight_item">Destacada %1$d</string>
+    <string name="share_highlight_story_item">Historia destacada %1$d</string>
     <string name="share_post_item">Publicación %1$d</string>
     <string name="share_username">\@%1$s</string>
     <string name="share_video">Vídeo</string>
@@ -94,5 +97,6 @@
     <string name="share_not_available">No se pudo cargar el contenido disponible para esta sesión.</string>
     <string name="share_partial">Algunos elementos no están disponibles en la ventana rápida.</string>
     <string name="share_no_posts">No se encontraron publicaciones accesibles.</string>
+    <string name="share_no_highlights">No se encontraron historias destacadas accesibles.</string>
     <string name="share_loading_posts">Cargando más publicaciones…</string>
 </resources>
