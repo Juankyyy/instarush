@@ -57,6 +57,7 @@ object InstagramUrlPolicy {
     private val PROFILE = Regex("/[A-Za-z0-9_.]{1,30}/?")
     private val SHARE = Regex("/(?:s|share(?:/(?:p|reels?))?)/[A-Za-z0-9_=-]+/?")
     private val STORY_QUERY = Regex("(?:^|&)story_media_id=(\\d+(?:_\\d+)?)(?:&|$)")
+    private val CAROUSEL_INDEX = Regex("[1-9]\\d?")
     private val TRAILING_PUNCTUATION = Regex("[),.!?;\\]]+$")
 
     private val RESERVED = setOf(
@@ -175,6 +176,12 @@ object InstagramUrlPolicy {
         val query = STORY_QUERY.find(uri.rawQuery ?: "")
         if (query != null && (STORY.matches(path) || path.startsWith("/s/"))) {
             return "$base?story_media_id=${query.groupValues[1]}"
+        }
+        if (classify(path) == InstagramLinkKind.Post || path.startsWith("/share/p/")) {
+            val index = uri.rawQuery.orEmpty().split('&')
+                .filter { it.substringBefore('=') == "img_index" }
+                .singleOrNull()?.substringAfter('=', "")
+            if (index != null && CAROUSEL_INDEX.matches(index)) return "$base?img_index=$index"
         }
         return base
     }

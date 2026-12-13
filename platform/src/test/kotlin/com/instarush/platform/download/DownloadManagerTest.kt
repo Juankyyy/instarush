@@ -179,6 +179,25 @@ class DownloadManagerTest {
     }
 
     @Test
+    fun `a tracked download retains its own result after another download starts`() = runBlocking {
+        val downloader = FakeDownloader(bodies = mapOf(imageUrl to "jpeg-bytes".toByteArray()))
+        val (manager, _, scope) = manager(downloader)
+        try {
+            val valid = DownloadRequest.Single(imageUrl, MediaKind.Image)
+            val first = checkNotNull(manager.startTracked(valid))
+            val original = withTimeout(10_000) { first.first { it is DownloadUiState.Completed } }
+
+            val invalid = DownloadRequest.Tracks(videoUrl, videoUrl)
+            val second = checkNotNull(manager.startTracked(invalid))
+            val failed = withTimeout(10_000) { second.first { it is DownloadUiState.Failed } }
+            assertEquals(DownloadUiState.Failed(AppError.InvalidMediaFormat), failed)
+            assertEquals(original, first.value)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `tracks download in parallel, mux and clean temps`() = runBlocking {
         val downloader = FakeDownloader(
             bodies = mapOf(videoUrl to "VIDEO".toByteArray(), audioUrl to "AUDIO".toByteArray()),

@@ -17,9 +17,9 @@ import com.instarush.android.ui.InstaRushTheme
 import com.instarush.platform.BrowserSession
 
 /**
- * Única Activity. Crea la sesión de navegador ligada a esta instancia,
+ * Crea la sesión del navegador normal ligada a esta instancia,
  * la publica al holder para el ViewModel, guarda/restaura el estado opaco
- * del WebView en el ciclo de vida y consume los intents compartidos una
+ * del WebView en el ciclo de vida y consume los enlaces del acceso directo una
  * sola vez (con guard de recreación vía savedInstanceState).
  */
 class MainActivity : ComponentActivity() {
@@ -61,18 +61,18 @@ class MainActivity : ComponentActivity() {
         }
 
         if (savedInstanceState == null) {
-            receiveShare(intent)
+            receiveBrowserLink(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receiveShare(intent)
+        receiveBrowserLink(intent)
     }
 
-    private fun receiveShare(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
+    private fun receiveBrowserLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         viewModel.onShareText(text)
     }

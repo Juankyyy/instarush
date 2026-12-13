@@ -17,6 +17,7 @@ import com.instarush.domain.port.MediaDownloaderPort
 import com.instarush.domain.port.TrackMuxerPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -73,6 +74,9 @@ class DownloadManager(
 
     @Volatile
     private var job: Job? = null
+    private val jobLock = Any()
+    @Volatile
+    private var trackedState: MutableStateFlow<DownloadUiState>? = null
 
     private val cancelRequested = AtomicBoolean(false)
 
@@ -84,37 +88,59 @@ class DownloadManager(
     private val progressLock = Any()
 
     override fun start(request: DownloadRequest) {
-        if (job?.isActive == true) return
+        startTracked(request)
+    }
+
+    /** The caller can observe only its own download, even if another starts right after it. */
+    fun startTracked(request: DownloadRequest): StateFlow<DownloadUiState>? = synchronized(jobLock) {
+        if (job != null) return@synchronized null
         cancelRequested.set(false)
         lastProgressEmitMs = 0L
         lastEmittedBytes.set(0L)
-        _state.value = DownloadUiState.Running(bytesCopied = 0L, totalBytes = null)
-        job = scope.launch {
-            runDownload(request)
+        val running = DownloadUiState.Running(bytesCopied = 0L, totalBytes = null)
+        val tracked = MutableStateFlow<DownloadUiState>(running)
+        var terminal: DownloadUiState? = null
+        val download = scope.launch(start = CoroutineStart.LAZY) {
+            terminal = runDownload(request)
         }
+        job = download
+        trackedState = tracked
+        _state.value = running
+        download.invokeOnCompletion {
+            synchronized(jobLock) {
+                val result = terminal ?: DownloadUiState.Failed(AppError.DownloadCancelled)
+                job = null
+                trackedState = null
+                _state.value = result
+                tracked.value = result
+            }
+        }
+        download.start()
+        tracked.asStateFlow()
     }
 
     override fun cancel() {
-        cancelRequested.set(true)
-        job?.cancel(CancellationException("user cancelled"))
+        synchronized(jobLock) {
+            cancelRequested.set(true)
+            job?.cancel(CancellationException("user cancelled"))
+        }
     }
 
-    private suspend fun runDownload(request: DownloadRequest) {
+    private suspend fun runDownload(request: DownloadRequest): DownloadUiState {
         val startedAt = System.nanoTime()
-        try {
+        return try {
             DownloadRequestPolicy.validate(request)?.let { error ->
-                _state.value = DownloadUiState.Failed(error)
-                return
+                return DownloadUiState.Failed(error)
             }
             val uri = withTimeout(DownloadLimits.TIME_LIMIT_MILLIS) {
                 execute(request)
             }
-            _state.value = DownloadUiState.Completed(uri)
             logger.event(
                 "download.complete",
                 durationMs = elapsedMs(startedAt),
                 attributes = mapOf("kind" to request.kind.name),
             )
+            DownloadUiState.Completed(uri)
         } catch (error: CancellationException) {
             // Timeout total vs cancelación del usuario: se distinguen por la marca.
             val failed = if (cancelRequested.get()) {
@@ -122,21 +148,21 @@ class DownloadManager(
             } else {
                 DownloadUiState.Failed(AppError.DownloadTimeout)
             }
-            _state.value = failed
             logger.event("download.failed", attributes = mapOf("error" to failed.errorName()))
+            failed
         } catch (error: DomainException) {
-            _state.value = DownloadUiState.Failed(error.error)
             logger.event(
                 "download.failed",
                 durationMs = elapsedMs(startedAt),
                 attributes = mapOf("error" to error.error.javaClass.simpleName),
             )
+            DownloadUiState.Failed(error.error)
         } catch (error: IOException) {
-            _state.value = DownloadUiState.Failed(AppError.Unknown("download IO"))
             logger.error(AppError.Unknown("download IO"), error.message)
+            DownloadUiState.Failed(AppError.Unknown("download IO"))
         } catch (error: Exception) {
-            _state.value = DownloadUiState.Failed(AppError.Unknown("download failed"))
             logger.error(AppError.Unknown("download failed"), error.message)
+            DownloadUiState.Failed(AppError.Unknown("download failed"))
         }
     }
 
@@ -283,7 +309,9 @@ class DownloadManager(
         synchronized(progressLock) {
             if (bytesCopied < lastEmittedBytes.get()) return
             lastEmittedBytes.set(bytesCopied)
-            _state.value = DownloadUiState.Running(bytesCopied = bytesCopied, totalBytes = totalBytes)
+            val running = DownloadUiState.Running(bytesCopied = bytesCopied, totalBytes = totalBytes)
+            _state.value = running
+            trackedState?.value = running
             val now = System.currentTimeMillis()
             val finished = totalBytes != null && bytesCopied >= totalBytes
             if (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS || bytesCopied == 0L || finished) {

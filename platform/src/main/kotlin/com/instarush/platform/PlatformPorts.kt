@@ -6,6 +6,7 @@ import android.view.Window
 import com.instarush.platform.browser.BrowserController
 import com.instarush.platform.browser.SessionEraserImpl
 import com.instarush.platform.bridge.DetectorBridge
+import com.instarush.platform.bridge.SharedPageResolver
 import com.instarush.platform.download.DownloadManager
 import com.instarush.platform.download.MediaStoreGalleryWriter
 import com.instarush.platform.download.OkHttpMediaDownloader
@@ -15,6 +16,9 @@ import com.instarush.platform.preview.PreviewCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 
 /** Sesión de navegador ligada a una Activity (WebView + puertos derivados). */
@@ -24,6 +28,8 @@ class BrowserSession(
     val eraser: SessionEraserImpl,
     val preview: PreviewCapture,
 )
+
+data class SessionClearStatus(val revision: Long = 0L, val activeOperations: Int = 0)
 
 /**
  * Composition root de :platform para lo que no depende de la Activity:
@@ -35,6 +41,8 @@ class PlatformPorts(
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val appContext: Context = context.applicationContext
+    private val _sessionClear = MutableStateFlow(SessionClearStatus())
+    val sessionClear = _sessionClear.asStateFlow()
     private val isDebug = appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     val logger: AndroidLogger = AndroidLogger(isDebug = isDebug)
@@ -57,8 +65,20 @@ class PlatformPorts(
         return BrowserSession(
             controller = controller,
             detector = DetectorBridge(controller, logger, diagnosticsEnabled = isDebug),
-            eraser = SessionEraserImpl(controller, logger),
+            eraser = SessionEraserImpl(controller, logger) { started ->
+                _sessionClear.update { status ->
+                    if (started) SessionClearStatus(status.revision + 1, status.activeOperations + 1)
+                    else status.copy(activeOperations = status.activeOperations - 1)
+                }
+            },
             preview = PreviewCapture(controller, windowProvider),
         )
     }
+
+    fun quickShareSession(activityContext: Context): QuickShareSession {
+        val controller = BrowserController(activityContext, logger, quickShare = true)
+        return QuickShareSession(controller, SharedPageResolver(controller))
+    }
 }
+
+class QuickShareSession(val controller: BrowserController, val page: SharedPageResolver)

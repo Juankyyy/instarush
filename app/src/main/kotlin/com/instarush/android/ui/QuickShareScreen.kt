@@ -1,0 +1,551 @@
+package com.instarush.android.ui
+
+import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.instarush.android.R
+import com.instarush.domain.model.MediaKind
+import com.instarush.domain.model.SharedContent
+import com.instarush.domain.model.SharedContentKind
+import com.instarush.domain.model.SharedMedia
+import com.instarush.domain.model.SharedPost
+import com.instarush.domain.port.DownloadUiState
+import com.instarush.platform.QuickShareSession
+import com.instarush.platform.preview.SharedPreviewLoader
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun QuickShareScreen(
+    viewModel: QuickShareViewModel,
+    session: QuickShareSession,
+    previews: SharedPreviewLoader,
+    onClose: () -> Unit,
+    onOpenBrowser: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    BackHandler { if (!viewModel.back()) onClose() }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { session.controller.webView },
+            update = { webView ->
+                webView.importantForAccessibility = if (state.authenticating) {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                } else {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+            },
+            modifier = if (state.authenticating) {
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+                    .safeDrawingPadding().imePadding().padding(top = 64.dp)
+            } else {
+                Modifier.fillMaxSize().alpha(0f)
+            },
+        )
+        if (state.authenticating) {
+            AuthBar(viewModel::retry, onClose)
+        } else {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f))
+                    .pointerInput(onClose) { detectTapGestures { onClose() } },
+            )
+            Box(
+                Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 12.dp,
+                ) {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val profile = state.profile?.takeUnless { state.showingPost }
+                        val title = if (profile != null) R.string.share_profile else state.media.title()
+                        ShareHeader(
+                            title = stringResource(title),
+                            onClose = onClose,
+                            onBack = if (state.showingPost) ({ viewModel.back() }) else null,
+                        )
+                        if (profile != null) {
+                            ProfilePanel(state, profile, previews, viewModel)
+                        } else {
+                            state.media?.let { MediaPanel(it, previews, viewModel::select) }
+                        }
+                        when {
+                            state.loading -> LoadingStrip()
+                            state.issue != null -> ShareProblem(state.issue!!, viewModel, onOpenBrowser)
+                            profile != null && state.tab == ProfileTab.Posts && state.selectedPost != null -> {
+                                Button(onClick = viewModel::openPost, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(
+                                        if (state.selectedPost?.carousel == true) R.string.share_view_carousel
+                                        else R.string.share_view_post,
+                                    ))
+                                }
+                            }
+                            state.selectedMedia != null -> {
+                                val asset = state.selectedMedia!!
+                                SavePanel(state, asset, viewModel::downloadSelected)
+                                val incompleteStories = profile != null && state.tab == ProfileTab.Stories &&
+                                    state.stories?.incomplete == true
+                                if (asset.candidate == null || state.media?.incomplete == true || incompleteStories) {
+                                    Text(
+                                        stringResource(R.string.share_partial),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(onClick = onOpenBrowser) {
+                                        Text(stringResource(R.string.share_open_browser))
+                                    }
+                                }
+                            }
+                            profile != null -> Text(
+                                stringResource(if (state.tab == ProfileTab.Posts) R.string.share_no_posts
+                                    else R.string.share_not_available),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthBar(onResume: () -> Unit, onClose: () -> Unit) {
+    Surface(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.safeDrawingPadding().fillMaxWidth().height(64.dp).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ShareIconButton("×", R.string.share_close, onClose)
+            Text(
+                text = stringResource(R.string.sign_in),
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            TextButton(onClick = onResume) { Text(stringResource(R.string.share_return_link)) }
+        }
+    }
+}
+
+private fun SharedContent.Media?.title(): Int = when (this?.kind) {
+    SharedContentKind.Carousel -> R.string.share_carousel
+    SharedContentKind.Story -> R.string.share_story
+    SharedContentKind.Stories -> R.string.share_stories
+    SharedContentKind.Highlight -> R.string.share_highlight
+    SharedContentKind.Post -> R.string.share_post
+    SharedContentKind.Reel -> R.string.share_reel
+    null -> R.string.share_quick_title
+}
+
+@Composable
+private fun ShareHeader(title: String, onClose: () -> Unit, onBack: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            ShareIconButton("‹", R.string.share_back, onBack)
+        } else {
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(42.dp),
+            ) {
+                Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null)
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(
+                stringResource(R.string.app_name),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
+        ShareIconButton("×", R.string.share_close, onClose)
+    }
+}
+
+@Composable
+private fun ShareIconButton(glyph: String, description: Int, onClick: () -> Unit) {
+    val label = stringResource(description)
+    FilledTonalIconButton(onClick, Modifier.semantics { contentDescription = label }) {
+        Text(glyph, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun Preview(
+    url: String?,
+    previews: SharedPreviewLoader,
+    label: String?,
+    modifier: Modifier = Modifier,
+    fit: Boolean = false,
+) {
+    val bitmap by produceState<ImageBitmap?>(null, url, previews) {
+        value = null
+        value = url?.let { previews.load(it)?.asImageBitmap() }
+    }
+    Box(
+        modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let {
+            Image(
+                it,
+                contentDescription = label,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaPanel(media: SharedContent.Media, previews: SharedPreviewLoader, onSelect: (Int) -> Unit) {
+    val isStory = media.kind == SharedContentKind.Story || media.kind == SharedContentKind.Highlight
+    val label = stringResource(R.string.preview_description)
+    if (media.kind != SharedContentKind.Carousel) {
+        val asset = media.items.firstOrNull() ?: return
+        Box(Modifier.fillMaxWidth().height(if (isStory) 238.dp else 198.dp).clip(RoundedCornerShape(18.dp))) {
+            Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
+            if (asset.kind == MediaKind.Video) VideoTag(Modifier.align(Alignment.BottomStart).padding(8.dp))
+        }
+        return
+    }
+    val pager = rememberPagerState(initialPage = media.selectedIndex) { media.items.size }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect(onSelect) }
+    Box(Modifier.fillMaxWidth().height(198.dp).clip(RoundedCornerShape(18.dp))) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { index ->
+            val asset = media.items[index]
+            Box(Modifier.fillMaxSize()) {
+                Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
+                if (asset.kind == MediaKind.Video) VideoTag(Modifier.align(Alignment.BottomStart).padding(8.dp))
+            }
+        }
+        Chip(stringResource(R.string.share_selection_count, pager.currentPage + 1, media.items.size),
+            Modifier.align(Alignment.TopEnd).padding(8.dp))
+        if (pager.currentPage > 0) {
+            Box(Modifier.align(Alignment.CenterStart).padding(4.dp)) {
+                ShareIconButton("‹", R.string.share_previous_slide) {
+                    scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                }
+            }
+        }
+        if (pager.currentPage < media.items.lastIndex) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(4.dp)) {
+                ShareIconButton("›", R.string.share_next_slide) {
+                    scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+                }
+            }
+        }
+    }
+    val thumbs = rememberLazyListState(pager.currentPage)
+    LaunchedEffect(pager.currentPage) { thumbs.animateScrollToItem(pager.currentPage) }
+    LazyRow(state = thumbs, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        itemsIndexed(media.items, key = { _, asset -> asset.id }) { index, asset ->
+            val description = stringResource(R.string.share_slide, index + 1)
+            Tile(asset.previewUrl, description, asset.kind == MediaKind.Video, false, index == pager.currentPage,
+                previews, Modifier.size(width = 57.dp, height = 48.dp)) {
+                scope.launch { pager.animateScrollToPage(index) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfilePanel(
+    state: QuickShareState,
+    profile: SharedContent.Profile,
+    previews: SharedPreviewLoader,
+    viewModel: QuickShareViewModel,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Preview(profile.avatar?.previewUrl, previews, null, Modifier.size(43.dp).clip(CircleShape))
+        Text(
+            stringResource(R.string.share_username, profile.username),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val sections = listOf(
+                ProfileTab.Photo to R.string.share_avatar, ProfileTab.Stories to R.string.share_stories,
+                ProfileTab.Posts to R.string.share_posts,
+            )
+            sections.forEach { (tab, label) ->
+                val active = tab == state.tab
+                Surface(
+                    onClick = { viewModel.tab(tab) },
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    modifier = Modifier.weight(1f).heightIn(min = 45.dp).semantics { selected = active },
+                ) {
+                    Box(Modifier.padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(label), style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    when (state.tab) {
+        ProfileTab.Photo -> Box(Modifier.fillMaxWidth().height(132.dp), contentAlignment = Alignment.Center) {
+            Preview(profile.avatar?.previewUrl, previews, stringResource(R.string.share_avatar),
+                Modifier.size(125.dp).clip(CircleShape))
+        }
+        ProfileTab.Stories -> state.stories?.let { stories ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(stories.items, key = { _, asset -> asset.id }) { index, asset ->
+                    Tile(
+                        asset.previewUrl, stringResource(R.string.share_story_item, index + 1),
+                        asset.kind == MediaKind.Video, false, index == state.selectedStory, previews,
+                        Modifier.size(width = 104.dp, height = 133.dp),
+                    ) { viewModel.select(index) }
+                }
+            }
+        }
+        ProfileTab.Posts -> if (profile.posts.isNotEmpty()) {
+            ProfileGrid(profile, state.selectedPost, state.loadingMore, previews, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun ProfileGrid(
+    profile: SharedContent.Profile,
+    selected: SharedPost?,
+    loadingMore: Boolean,
+    previews: SharedPreviewLoader,
+    viewModel: QuickShareViewModel,
+) {
+    val grid = rememberLazyGridState()
+    val count = profile.posts.size
+    LaunchedEffect(grid, count, profile.canLoadMore, loadingMore) {
+        if (profile.canLoadMore && !loadingMore) {
+            snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .filter { it >= 0 && it >= count - 3 }.collect { viewModel.morePosts() }
+        }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        state = grid,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 199.dp),
+    ) {
+        items(profile.posts, key = SharedPost::url) { post ->
+            val index = profile.posts.indexOf(post)
+            Tile(
+                post.previewUrl, stringResource(R.string.share_post_item, index + 1), post.video, post.carousel,
+                selected?.url == post.url, previews, Modifier.height(70.dp),
+            ) { viewModel.selectPost(post) }
+        }
+    }
+    if (loadingMore) LoadingStrip(R.string.share_loading_posts)
+}
+
+@Composable
+private fun Tile(
+    url: String?,
+    label: String,
+    video: Boolean,
+    carousel: Boolean,
+    active: Boolean,
+    previews: SharedPreviewLoader,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    val position = if (active) MaterialTheme.colorScheme.primary else Color.Transparent
+    Box(
+        modifier.clip(shape).border(2.dp, position, shape)
+            .semantics { contentDescription = label; selected = active }
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Preview(url, previews, null, Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(8.dp)))
+        if (carousel || video) Chip(if (carousel) "▣" else "▶", Modifier.align(Alignment.TopEnd).padding(4.dp))
+    }
+}
+
+@Composable
+private fun Chip(label: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xD9101510),
+        contentColor = Color(0xFFF2F5EF),
+    ) {
+        Text(label, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun VideoTag(modifier: Modifier = Modifier) {
+    Chip(stringResource(R.string.share_video), modifier)
+}
+
+@Composable
+private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> Unit) {
+    val download = state.download
+    val label = when {
+        download is DownloadUiState.Completed -> R.string.share_saved
+        download is DownloadUiState.Running -> R.string.saving
+        state.profile != null && !state.showingPost && state.tab == ProfileTab.Photo -> R.string.share_download_avatar
+        state.profile != null && !state.showingPost && state.tab == ProfileTab.Stories -> R.string.share_download_story
+        state.media?.kind == SharedContentKind.Carousel -> R.string.share_download_selection
+        else -> R.string.share_download
+    }
+    Button(
+        onClick = onSave,
+        enabled = asset.candidate != null && !state.busy && download !is DownloadUiState.Running &&
+            download !is DownloadUiState.Completed,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    ) {
+        Text(stringResource(label))
+    }
+    if (download is DownloadUiState.Running) {
+        val total = download.totalBytes
+        if (total == null || total <= 0L) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(
+                progress = { (download.bytesCopied.toFloat() / total).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    val status = when {
+        download is DownloadUiState.Failed -> download.error.toUiMessage().toStringRes()
+        download is DownloadUiState.Completed -> R.string.saved
+        state.busy && download !is DownloadUiState.Running -> R.string.share_download_busy
+        else -> R.string.share_album
+    }
+    Text(
+        stringResource(status),
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+}
+
+@Composable
+private fun ShareProblem(issue: ShareIssue, viewModel: QuickShareViewModel, onOpenBrowser: () -> Unit) {
+    val message = when (issue) {
+        ShareIssue.InvalidLink -> R.string.invalid_link
+        ShareIssue.Login -> R.string.share_login_needed
+        ShareIssue.Challenge -> R.string.share_challenge
+        ShareIssue.RateLimit -> R.string.rate_limit
+        ShareIssue.PageError -> R.string.page_error
+        ShareIssue.NotAvailable -> R.string.share_not_available
+    }
+    Text(
+        stringResource(message),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    if (issue != ShareIssue.InvalidLink) {
+        val action = if (issue == ShareIssue.Login || issue == ShareIssue.Challenge) {
+            viewModel::signIn
+        } else {
+            viewModel::retry
+        }
+        Button(
+            onClick = action,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(when (issue) {
+                ShareIssue.Login -> R.string.sign_in
+                ShareIssue.Challenge -> R.string.share_verify
+                else -> R.string.share_retry
+            }))
+        }
+        TextButton(onClick = onOpenBrowser) { Text(stringResource(R.string.share_open_browser)) }
+    }
+}
+
+@Composable
+private fun LoadingStrip(label: Int = R.string.loading) {
+    LinearProgressIndicator(Modifier.fillMaxWidth())
+    Text(
+        stringResource(label),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
