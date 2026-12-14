@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">InstaRush</string>
+    <string name="share_quick_target">InstaRush Quick</string>
     <string name="settings">Ajustes</string>
     <string name="settings_browser">Navegador</string>
     <string name="settings_account">Cuenta de Instagram</string>

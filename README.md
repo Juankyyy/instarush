@@ -42,12 +42,14 @@ open the new APK the same way; Android requires it to be signed with the same ke
 
 ### From the Instagram app
 
-1. Open the content you want to save and tap **Share → InstaRush**.
-2. In the download window, select the photo or video you want. For a carousel, swipe to the item you want
-   or tap its thumbnail.
-3. Tap **Descargar** (Download), or **Descargar selección** (Download selection) for a carousel.
+Open the content you want to save, tap **Share**, and choose how to open it:
 
-From a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
+- **InstaRush** opens the shared link in the built-in browser. When the photo or video you want is on
+  screen, tap **Detectar archivo** (Detect file), then **Guardar** (Save).
+- **InstaRush Quick** opens the quick download window. Pick the photo or video and tap **Descargar**
+  (Download). For a carousel, swipe or tap a thumbnail, then tap **Descargar selección** (Download selection).
+
+In **InstaRush Quick**, from a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
 **Publicaciones** (Posts). In **Destacadas**, open a collection, pick a photo or video, and tap
 **Descargar selección**. Tap **foto de perfil** (Profile photo) next to **@username** to save the
 profile photo from any tab.
@@ -121,3 +123,6 @@ npm run test:ts
 ## License
 
 GPL-3.0. See [`LICENSE`](LICENSE).
+
+The InstaRush interface uses [Space Grotesk](https://github.com/floriankarsten/space-grotesk),
+bundled under the [SIL Open Font License 1.1](app/src/main/assets/licenses/space-grotesk-ofl.txt).
