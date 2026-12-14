@@ -123,3 +123,6 @@ npm run test:ts
 ## License
 
 GPL-3.0. See [`LICENSE`](LICENSE).
+
+The InstaRush interface uses [Space Grotesk](https://github.com/floriankarsten/space-grotesk),
+bundled under the [SIL Open Font License 1.1](app/src/main/assets/licenses/space-grotesk-ofl.txt).

@@ -2,16 +2,18 @@ package com.instarush.android.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import com.instarush.android.R
 
-/**
- * Esquema propio coherente con la identidad anterior (verde profundo +
- * lima), tipografía del sistema. Los valores son tokens de Material 3:
- * Compose no conoce WebView ni OkHttp, solo consume UiState.
- */
 private val DarkScheme = darkColorScheme(
     primary = Color(0xFFB9F47B),
     onPrimary = Color(0xFF172015),
@@ -43,6 +45,37 @@ private val LightScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF43503F),
 )
 
+@OptIn(ExperimentalTextApi::class)
+private val SpaceGrotesk = FontFamily(
+    listOf(FontWeight.Light, FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(
+            resId = R.font.space_grotesk,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+        )
+    },
+)
+
+private val InstaRushTypography = with(Typography()) {
+    copy(
+        displayLarge = displayLarge.copy(fontFamily = SpaceGrotesk),
+        displayMedium = displayMedium.copy(fontFamily = SpaceGrotesk),
+        displaySmall = displaySmall.copy(fontFamily = SpaceGrotesk),
+        headlineLarge = headlineLarge.copy(fontFamily = SpaceGrotesk),
+        headlineMedium = headlineMedium.copy(fontFamily = SpaceGrotesk),
+        headlineSmall = headlineSmall.copy(fontFamily = SpaceGrotesk),
+        titleLarge = titleLarge.copy(fontFamily = SpaceGrotesk),
+        titleMedium = titleMedium.copy(fontFamily = SpaceGrotesk),
+        titleSmall = titleSmall.copy(fontFamily = SpaceGrotesk),
+        bodyLarge = bodyLarge.copy(fontFamily = SpaceGrotesk),
+        bodyMedium = bodyMedium.copy(fontFamily = SpaceGrotesk),
+        bodySmall = bodySmall.copy(fontFamily = SpaceGrotesk),
+        labelLarge = labelLarge.copy(fontFamily = SpaceGrotesk),
+        labelMedium = labelMedium.copy(fontFamily = SpaceGrotesk),
+        labelSmall = labelSmall.copy(fontFamily = SpaceGrotesk),
+    )
+}
+
 @Composable
 fun InstaRushTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -50,6 +83,7 @@ fun InstaRushTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkScheme else LightScheme,
+        typography = InstaRushTypography,
         content = content,
     )
 }
