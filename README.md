@@ -46,8 +46,9 @@ Open the content you want to save, tap **Share**, and choose how to open it:
 
 - **InstaRush** opens the shared link in the built-in browser. When the photo or video you want is on
   screen, tap **Detectar archivo** (Detect file), then **Guardar** (Save).
-- **InstaRush Quick** opens the quick download window. Pick the photo or video and tap **Descargar**
-  (Download). For a carousel, swipe or tap a thumbnail, then tap **Descargar selección** (Download selection).
+- **InstaRush Quick** opens the quick download window, whose header shows the same name. Pick the photo or
+  video and tap **Descargar** (Download). For a carousel, swipe or tap a thumbnail, then tap
+  **Descargar selección** (Download selection).
 
 If Android groups both destinations under the main InstaRush icon, tap the group and choose
 **InstaRush Quick** by name. Quick has a green icon when the share sheet shows it separately.

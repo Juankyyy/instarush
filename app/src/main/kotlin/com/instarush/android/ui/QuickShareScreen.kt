@@ -250,7 +250,7 @@ private fun ShareHeader(title: String, onClose: () -> Unit, onBack: (() -> Unit)
         }
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(
-                stringResource(R.string.app_name),
+                stringResource(R.string.share_quick_target),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
