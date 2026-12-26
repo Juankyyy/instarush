@@ -57,8 +57,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         // versionCode formula: major * 1,000,000 + minor * 1,000 + patch.
-        versionCode = 3001
-        versionName = "0.3.1"
+        versionCode = 3002
+        versionName = "0.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
