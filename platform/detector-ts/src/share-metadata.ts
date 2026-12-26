@@ -1,8 +1,8 @@
-import { mediaId, progressiveUrl, type StorySource } from "./shared.ts";
+import { mediaDimensions, mediaId, progressiveUrl, type MediaDimensions, type StorySource } from "./shared.ts";
 
 type Json = Record<string, unknown>;
 
-export interface ShareAsset {
+export interface ShareAsset extends Partial<MediaDimensions> {
   id: string;
   kind: "image" | "video";
   url?: string;
@@ -72,17 +72,21 @@ function highlightOwner(item: Json): string | undefined {
   return username(object(item.owner)?.username) ?? username(object(item.user)?.username);
 }
 
-function imageVersions(item: Json): { full?: string; preview?: string } {
+function imageVersions(item: Json): { full?: string; preview?: string; dimensions?: MediaDimensions } {
   const variants = [...list(object(item.image_versions2)?.candidates).slice(0, 16),
     ...list(item.display_resources).slice(0, 16)]
     .flatMap(value => {
       const variant = object(value);
       const url = progressiveUrl(variant?.url ?? variant?.src);
-      return url ? [{ url, width: Number(variant?.width ?? variant?.config_width) || 0 }] : [];
+      const width = variant?.width ?? variant?.config_width;
+      const height = variant?.height ?? variant?.config_height;
+      return url ? [{ url, width: Number(width) || 0, dimensions: mediaDimensions(width, height) }] : [];
     })
     .sort((a, b) => b.width - a.width);
   return {
     full: variants[0]?.url ?? progressiveUrl(item.display_url ?? item.display_src) ?? undefined,
+    dimensions: variants[0]?.dimensions ??
+      (!variants.length ? mediaDimensions(object(item.dimensions)?.width, object(item.dimensions)?.height) : undefined),
     preview: progressiveUrl(item.thumbnail_src) ??
       variants.find(value => value.width > 0 && value.width <= 640)?.url ?? variants[0]?.url,
   };
@@ -136,10 +140,13 @@ export class ShareMetadata {
         const owner = username(object(item.user)?.username ?? object(item.owner)?.username);
         const conflict = previous === null || (previous?.owner && owner && previous.owner !== owner);
         const kind = video || previous?.kind === "video" ? "video" : "image";
+        const dimensions = kind === "image" ? images.dimensions ??
+          ((!images.full || images.full === previous?.url) ? previous : undefined) : undefined;
         const record: MediaRecord = {
           id, kind, owner: owner ?? previous?.owner,
           url: kind === "image" ? images.full ?? previous?.url : undefined,
           previewUrl: images.preview ?? images.full ?? previous?.previewUrl,
+          ...mediaDimensions(dimensions?.width, dimensions?.height),
         };
         keepBounded(this.media, id, conflict ? null : record, 360);
         if (code) this.rememberPost(code, { ids: [id], carousel: false });
@@ -173,14 +180,22 @@ export class ShareMetadata {
       const highlight = highlightSummary(node, true);
       if (highlight && (!owner || owner === name)) this.rememberHighlight(name, highlight);
     }
-    const avatarUrl = progressiveUrl(object(item.hd_profile_pic_url_info)?.url) ?? progressiveUrl(item.profile_pic_url_hd);
+    const avatarInfo = object(item.hd_profile_pic_url_info);
+    const exactAvatar = progressiveUrl(avatarInfo?.url);
+    const avatarUrl = exactAvatar ?? progressiveUrl(item.profile_pic_url_hd);
     const thumbnail = progressiveUrl(item.profile_pic_url);
     const edges = list(object(item.edge_owner_to_timeline_media)?.edges);
     const tiles = [...edges.slice(0, 120).map(edge => object(edge)?.node), ...list(item.timeline_media).slice(0, 120)];
     if (!avatarUrl && !thumbnail && !tiles.length) return;
     const profile = this.profiles.get(name) ?? { posts: new Map<string, SharePost>() };
     if (avatarUrl || (!profile.avatar && thumbnail)) {
-      profile.avatar = { id: name, kind: "image", url: avatarUrl ?? thumbnail!, previewUrl: thumbnail ?? avatarUrl! };
+      const url = avatarUrl ?? thumbnail!;
+      const previous = profile.avatar;
+      profile.avatar = {
+        id: name, kind: "image", url, previewUrl: thumbnail ?? url,
+        ...((exactAvatar ? mediaDimensions(avatarInfo?.width, avatarInfo?.height) : undefined) ??
+          (previous?.url === url ? mediaDimensions(previous?.width, previous?.height) : undefined)),
+      };
     }
     for (const tile of tiles) {
       const node = object(tile);
@@ -224,9 +239,15 @@ export class ShareMetadata {
     if (record === null) return undefined;
     const source = this.videoSource(id);
     if (source || record?.kind === "video") {
-      return { id, kind: "video", previewUrl: record?.previewUrl, url: source?.url, audioUrl: source?.audioUrl };
+      return {
+        id, kind: "video", previewUrl: record?.previewUrl, url: source?.url, audioUrl: source?.audioUrl,
+        ...mediaDimensions(source?.width, source?.height),
+      };
     }
-    if (record) return { id, kind: record.kind, url: record.url, previewUrl: record.previewUrl };
+    if (record) return {
+      id, kind: record.kind, url: record.url, previewUrl: record.previewUrl,
+      ...mediaDimensions(record.width, record.height),
+    };
     return undefined;
   }
 

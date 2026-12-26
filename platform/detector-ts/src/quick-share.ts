@@ -4,7 +4,7 @@ import {
   MAX_PROFILE_HIGHLIGHTS, POST_ROUTE, STORY_ROUTE, sharedSlideIndex,
   type ShareAsset, type ShareHighlight, type SharePost,
 } from "./share-metadata.ts";
-import { mediaId, progressiveUrl } from "./shared.ts";
+import { mediaDimensions, mediaId, progressiveUrl } from "./shared.ts";
 import { highlightIdFromPath } from "./story-route.ts";
 
 type Selection = { asset: ShareAsset; element: HTMLImageElement | HTMLVideoElement };
@@ -40,6 +40,7 @@ function visibleSelection(): Selection | undefined {
     asset: {
       id: "visible", kind: payload.kind, url: payload.url, audioUrl: payload.audioUrl,
       previewUrl: progressiveUrl(poster, location.href) ?? undefined,
+      ...mediaDimensions(payload.width, payload.height),
     },
   };
 }
@@ -223,11 +224,21 @@ function profile(owner: string, more: boolean, registry?: QuickShareRegistry): S
     window.scrollTo(0, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
   }
   const data = registry?.metadata.profile(owner);
-  const avatarImages = new Set(Array.from(root.querySelectorAll<HTMLImageElement>("header img"))
-    .map(image => progressiveUrl(image.currentSrc || image.src, location.href)).filter(Boolean));
-  const avatarUrl = avatarImages.size === 1 ? [...avatarImages][0] : undefined;
-  const avatar: ShareAsset | null = data?.avatar ??
-    (avatarUrl ? { id: owner, kind: "image", url: avatarUrl, previewUrl: avatarUrl } : null);
+  const avatarImages = new Map<string, HTMLImageElement>();
+  for (const image of root.querySelectorAll<HTMLImageElement>("header img")) {
+    const url = progressiveUrl(image.currentSrc || image.src, location.href);
+    if (url) avatarImages.set(url, image);
+  }
+  const [avatarUrl, avatarImage] = avatarImages.size === 1 ? [...avatarImages][0] : [];
+  const knownAvatar = data?.avatar;
+  let avatar: ShareAsset | null = knownAvatar ?? (avatarUrl ? {
+    id: owner, kind: "image", url: avatarUrl, previewUrl: avatarUrl,
+  } : null);
+  if (avatar?.url && !mediaDimensions(avatar.width, avatar.height)) {
+    const image = knownAvatar ? avatarImages.get(avatar.url) : avatarImage;
+    const dimensions = mediaDimensions(image?.naturalWidth, image?.naturalHeight);
+    if (dimensions) avatar = { ...avatar, ...dimensions };
+  }
   const posts = new Map<string, SharePost>(data?.posts);
   const metadataHighlights = new Map(
     Array.from(registry?.metadata.profileHighlights(owner) ?? [], highlight => [highlight.id, highlight] as const),

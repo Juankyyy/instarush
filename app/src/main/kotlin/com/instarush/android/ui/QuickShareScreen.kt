@@ -81,6 +81,7 @@ import com.instarush.domain.model.SharedContentKind
 import com.instarush.domain.model.SharedMedia
 import com.instarush.domain.model.SharedPost
 import com.instarush.domain.port.DownloadUiState
+import com.instarush.domain.port.MediaSizePort
 import com.instarush.platform.QuickShareSession
 import com.instarush.platform.preview.SharedPreviewLoader
 import kotlinx.coroutines.flow.filter
@@ -91,6 +92,7 @@ internal fun QuickShareScreen(
     viewModel: QuickShareViewModel,
     session: QuickShareSession,
     previews: SharedPreviewLoader,
+    mediaSize: MediaSizePort,
     onClose: () -> Unit,
     onOpenBrowser: () -> Unit,
 ) {
@@ -147,7 +149,7 @@ internal fun QuickShareScreen(
                             onBack = if (state.showingDetail) ({ viewModel.back() }) else null,
                         )
                         if (profile != null) {
-                            ProfilePanel(state, profile, previews, viewModel)
+                            ProfilePanel(state, profile, previews, mediaSize, viewModel)
                         } else {
                             state.media?.let { media ->
                                 if (media.kind == SharedContentKind.HighlightCollection) {
@@ -173,7 +175,7 @@ internal fun QuickShareScreen(
                             }
                             state.selectedMedia != null -> {
                                 val asset = state.selectedMedia!!
-                                SavePanel(state, asset, viewModel::downloadSelected)
+                                SavePanel(state, asset, mediaSize, viewModel::downloadSelected)
                                 val incompleteStories = profile != null && state.tab == ProfileTab.Stories &&
                                     state.stories?.incomplete == true
                                 if (asset.candidate == null || state.media?.incomplete == true || incompleteStories) {
@@ -353,6 +355,7 @@ private fun ProfilePanel(
     state: QuickShareState,
     profile: SharedContent.Profile,
     previews: SharedPreviewLoader,
+    mediaSize: MediaSizePort,
     viewModel: QuickShareViewModel,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -381,6 +384,9 @@ private fun ProfilePanel(
                 modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics { contentDescription = downloadLabel },
             )
         }
+    }
+    if (state.avatarDownload == DownloadUiState.Idle || state.avatarDownload is DownloadUiState.Failed) {
+        profile.avatar?.candidate?.let { MediaDownloadDetails(it, mediaSize) }
     }
     if (state.avatarDownload != DownloadUiState.Idle) {
         DownloadFeedback(state.avatarDownload)
@@ -531,7 +537,7 @@ private fun VideoTag(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> Unit) {
+private fun SavePanel(state: QuickShareState, asset: SharedMedia, mediaSize: MediaSizePort, onSave: () -> Unit) {
     val download = state.download
     val label = when {
         download is DownloadUiState.Completed -> R.string.share_saved
@@ -540,6 +546,9 @@ private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> 
         state.media?.kind == SharedContentKind.Carousel || state.media?.kind == SharedContentKind.HighlightCollection ->
             R.string.share_download_selection
         else -> R.string.share_download
+    }
+    if (download == DownloadUiState.Idle || download is DownloadUiState.Failed) {
+        asset.candidate?.let { MediaDownloadDetails(it, mediaSize) }
     }
     Button(
         onClick = onSave,
@@ -555,16 +564,9 @@ private fun SavePanel(state: QuickShareState, asset: SharedMedia, onSave: () -> 
 @Composable
 private fun DownloadFeedback(download: DownloadUiState, busy: Boolean = false) {
     if (download is DownloadUiState.Running) {
-        val total = download.totalBytes
-        if (total == null || total <= 0L) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        } else {
-            LinearProgressIndicator(
-                progress = { (download.bytesCopied.toFloat() / total).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        DownloadProgressLine(download)
     }
+    val savedBytes = (download as? DownloadUiState.Completed)?.savedBytes
     val status = when {
         download is DownloadUiState.Failed -> download.error.toUiMessage().toStringRes()
         download is DownloadUiState.Completed -> R.string.saved
@@ -572,7 +574,8 @@ private fun DownloadFeedback(download: DownloadUiState, busy: Boolean = false) {
         else -> R.string.share_album
     }
     Text(
-        stringResource(status),
+        if (savedBytes != null) stringResource(R.string.saved_with_size, localizedBytes(savedBytes))
+        else stringResource(status),
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,

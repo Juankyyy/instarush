@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             InstaRushTheme {
-                BrowserScreen(viewModel = viewModel, holder = app.browserHolder)
+                BrowserScreen(viewModel = viewModel, holder = app.browserHolder, mediaSize = app.ports.downloader)
             }
         }
 

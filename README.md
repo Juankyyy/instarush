@@ -62,6 +62,11 @@ profile photo from any tab.
    exact item first.
 3. Tap **Detectar archivo** (Detect file), then **Guardar** (Save).
 
+The confirmation dialog and **InstaRush Quick** show the selected file's dimensions and size when
+available. The download bar shows how much has downloaded, the total and the percentage. If the
+server doesn't provide the total, the bar still shows how much has downloaded. Videos with separate
+audio show **Preparando vídeo…** (Preparing video) while the app joins both tracks.
+
 Find your downloads in the **InstaRush** album in your gallery (`DCIM/InstaRush`). In the browser,
 **Ver archivo** (View file) opens the last saved file. The gear opens **Ajustes** (Settings), where
 you can reopen your last link and manage your Instagram session. Next to the gear, **Atrás** (Back)

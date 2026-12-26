@@ -63,6 +63,7 @@ class QuickShareActivity : ComponentActivity() {
                     viewModel = viewModel,
                     session = session,
                     previews = previews,
+                    mediaSize = app.ports.downloader,
                     onClose = ::finish,
                     onOpenBrowser = ::openBrowser,
                 )

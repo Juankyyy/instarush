@@ -132,7 +132,7 @@ class DownloadManager(
             DownloadRequestPolicy.validate(request)?.let { error ->
                 return DownloadUiState.Failed(error)
             }
-            val uri = withTimeout(DownloadLimits.TIME_LIMIT_MILLIS) {
+            val saved = withTimeout(DownloadLimits.TIME_LIMIT_MILLIS) {
                 execute(request)
             }
             logger.event(
@@ -140,7 +140,7 @@ class DownloadManager(
                 durationMs = elapsedMs(startedAt),
                 attributes = mapOf("kind" to request.kind.name),
             )
-            DownloadUiState.Completed(uri)
+            saved
         } catch (error: CancellationException) {
             // Timeout total vs cancelación del usuario: se distinguen por la marca.
             val failed = if (cancelRequested.get()) {
@@ -166,12 +166,12 @@ class DownloadManager(
         }
     }
 
-    private suspend fun execute(request: DownloadRequest): String = when (request) {
+    private suspend fun execute(request: DownloadRequest): DownloadUiState.Completed = when (request) {
         is DownloadRequest.Single -> executeSingle(request)
         is DownloadRequest.Tracks -> executeTracks(request)
     }
 
-    private suspend fun executeSingle(request: DownloadRequest.Single): String {
+    private suspend fun executeSingle(request: DownloadRequest.Single): DownloadUiState.Completed {
         var session: GallerySession? = null
         return try {
             val copied = downloader.downloadTo(
@@ -192,7 +192,7 @@ class DownloadManager(
             )
             val active = session ?: throw DomainException(AppError.GalleryWriteFailed)
             active.publish(copied)
-            active.uri
+            DownloadUiState.Completed(active.uri, copied)
         } catch (error: DomainException) {
             session?.abort()
             throw error
@@ -205,7 +205,7 @@ class DownloadManager(
         }
     }
 
-    private suspend fun executeTracks(request: DownloadRequest.Tracks): String {
+    private suspend fun executeTracks(request: DownloadRequest.Tracks): DownloadUiState.Completed {
         val jobDir = File(tempRoot, "story-${UUID.randomUUID()}")
         jobDir.mkdirs()
         val videoFile = File(jobDir, "video.mp4")
@@ -216,24 +216,23 @@ class DownloadManager(
             val sharedBytes = AtomicLong(0L)
             // Progreso agregado y monótono: contadores por pista; el estado
             // muestra la suma y el total solo cuando ambas pistas lo declaran.
-            val videoBytes = AtomicLong(0L)
-            val audioBytes = AtomicLong(0L)
-            val videoTotal = AtomicLong(-1L)
-            val audioTotal = AtomicLong(-1L)
-            fun trackProgress(isVideo: Boolean, bytes: Long, total: Long?) {
+            var videoBytes = 0L
+            var audioBytes = 0L
+            var videoTotal: Long? = null
+            var audioTotal: Long? = null
+            fun trackProgress(isVideo: Boolean, bytes: Long, total: Long?) = synchronized(progressLock) {
                 if (isVideo) {
-                    videoBytes.set(bytes)
-                    if (total != null) videoTotal.set(total)
+                    videoBytes = bytes
+                    videoTotal = total
                 } else {
-                    audioBytes.set(bytes)
-                    if (total != null) audioTotal.set(total)
+                    audioBytes = bytes
+                    audioTotal = total
                 }
-                val vt = videoTotal.get()
-                val at = audioTotal.get()
-                val combinedTotal = if (vt >= 0L && at >= 0L) vt + at else null
-                emitProgress(videoBytes.get() + audioBytes.get(), combinedTotal)
+                val vt = videoTotal
+                val at = audioTotal
+                emitProgress(videoBytes + audioBytes, if (vt != null && at != null) vt + at else null)
             }
-            coroutineScope {
+            val transferred = coroutineScope {
                 val videoJob = async {
                     downloadTrack(
                         url = request.videoUrl,
@@ -252,18 +251,22 @@ class DownloadManager(
                         onTrackProgress = { bytes, total -> trackProgress(false, bytes, total) },
                     )
                 }
-                videoJob.await()
-                audioJob.await()
+                videoJob.await() + audioJob.await()
             }
+            val preparing = DownloadUiState.Running(transferred, transferred, preparingVideo = true)
+            _state.value = preparing
+            trackedState?.value = preparing
             val muxStartedAt = System.nanoTime()
             muxer.mux(videoFile, audioFile, mergedFile)
             logger.event("mux", durationMs = elapsedMs(muxStartedAt))
+            val savedBytes = mergedFile.length()
             FileInputStream(mergedFile).use { input ->
-                return galleryCopy.publishFrom(
+                val uri = galleryCopy.publishFrom(
                     input = input,
                     mimeType = MediaMimePolicy.MUXED_MIME,
-                    expectedBytes = mergedFile.length(),
+                    expectedBytes = savedBytes,
                 )
+                return DownloadUiState.Completed(uri, savedBytes)
             }
         } finally {
             // Los tres temporales se borran siempre, también si el mux falla.
@@ -277,10 +280,10 @@ class DownloadManager(
         destination: File,
         sharedBytes: AtomicLong,
         onTrackProgress: (bytesCopied: Long, totalBytes: Long?) -> Unit,
-    ) {
+    ): Long {
         destination.parentFile?.mkdirs()
         var trackSink: CountingSink? = null
-        try {
+        return try {
             downloader.downloadTo(
                 url = url,
                 validateMime = { mime ->

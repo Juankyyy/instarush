@@ -38,6 +38,11 @@
     <string name="confirm_video">¿Guardar este vídeo?</string>
     <string name="confirm_body">Se guardará el archivo que estaba visible al tocar Detectar. Aparecerá en el álbum InstaRush.</string>
     <string name="media_dimensions">%1$d × %2$d px</string>
+    <string name="media_dimensions_unknown">Dimensiones desconocidas</string>
+    <string name="media_tracks_weight">%1$s en pistas</string>
+    <string name="media_weight_loading">Consultando peso…</string>
+    <string name="media_weight_unknown">Peso desconocido</string>
+    <string name="media_download_details">%1$s · %2$s</string>
     <string name="save">Guardar</string>
     <string name="cancel">Cancelar</string>
     <string name="saving">Guardando en la galería…</string>
@@ -61,8 +66,11 @@
     <string name="clear">Borrar</string>
     <string name="signed_out">Se borraron la sesión y los datos de navegación de esta app.</string>
     <string name="signed_out_legacy">Se cerró la sesión. Para borrar todos los datos web, actualiza Android System WebView o borra el almacenamiento de InstaRush desde Ajustes de Android.</string>
-    <string name="download_progress">Descargando… %1$s</string>
-    <string name="download_progress_of">Descargando… %1$s de %2$s</string>
+    <string name="download_progress">%1$s descargados · Total desconocido</string>
+    <string name="download_progress_of">%1$s de %2$s · %3$d %%</string>
+    <string name="download_progress_tracks">%1$s de %2$s en pistas</string>
+    <string name="preparing_video">Preparando vídeo…</string>
+    <string name="saved_with_size">Guardado en DCIM/InstaRush · %1$s</string>
     <string name="clearing_session">Borrando la sesión local…</string>
     <string name="preview_description">Vista previa del archivo</string>
     <string name="share_quick_title">Descarga rápida</string>

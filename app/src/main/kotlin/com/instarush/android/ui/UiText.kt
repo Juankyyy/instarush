@@ -93,8 +93,8 @@ fun UiMessage.toStringRes(): Int = when (this) {
     UiMessage.ClearingSession -> R.string.clearing_session
 }
 
-/** Bytes legibles para el progreso (sin depender de la_locale del formateador). */
-fun formatBytes(bytes: Long): String {
+/** Formats transfer sizes using the current display locale. */
+fun formatBytes(bytes: Long, locale: java.util.Locale): String {
     if (bytes < 1024L) return "$bytes B"
     val units = listOf("KB", "MB", "GB")
     var value = bytes.toDouble()
@@ -103,5 +103,5 @@ fun formatBytes(bytes: Long): String {
         value /= 1024.0
         unitIndex++
     }
-    return "%.1f %s".format(java.util.Locale.ROOT, value, units[unitIndex])
+    return "%.1f %s".format(locale, value, units[unitIndex])
 }
