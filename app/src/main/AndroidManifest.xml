@@ -31,6 +31,7 @@
         <activity
             android:name=".QuickShareActivity"
             android:exported="true"
+            android:icon="@mipmap/ic_quick_share"
             android:label="@string/share_quick_target"
             android:launchMode="singleTop"
             android:theme="@style/Theme.InstaRush.Share"

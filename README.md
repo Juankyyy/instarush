@@ -49,6 +49,9 @@ Open the content you want to save, tap **Share**, and choose how to open it:
 - **InstaRush Quick** opens the quick download window. Pick the photo or video and tap **Descargar**
   (Download). For a carousel, swipe or tap a thumbnail, then tap **Descargar selección** (Download selection).
 
+If Android groups both destinations under the main InstaRush icon, tap the group and choose
+**InstaRush Quick** by name. Quick has a green icon when the share sheet shows it separately.
+
 In **InstaRush Quick**, from a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
 **Publicaciones** (Posts). In **Destacadas**, open a collection, pick a photo or video, and tap
 **Descargar selección**. Tap **foto de perfil** (Profile photo) next to **@username** to save the

@@ -242,13 +242,11 @@ private fun ShareHeader(title: String, onClose: () -> Unit, onBack: (() -> Unit)
         if (onBack != null) {
             ShareIconButton("‹", R.string.share_back, onBack)
         } else {
-            Surface(
-                shape = RoundedCornerShape(13.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(42.dp),
-            ) {
-                Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null)
-            }
+            Image(
+                painter = painterResource(R.drawable.instarush_quick_logo),
+                contentDescription = null,
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)),
+            )
         }
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(

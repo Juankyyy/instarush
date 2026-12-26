@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="quick_share_icon_background">#B3F977</color>
+    <string name="instarush_icon_path" translatable="false">M639,247H799C823,247 835,271 822,291L664,539H852C867,539 875,555 866,568L695,791H817C839,791 850,814 835,830L648,1013C636,1026 617,1026 605,1013L420,831C403,815 414,791 437,791H549L561,658H426C409,658 401,645 409,630L609,263C616,252 627,247 639,247Z</string>
+</resources>
