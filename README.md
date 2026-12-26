@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.png" width="740" alt="InstaRush">
+<img src="assets/banner.png" width="740" alt="InstaRush — Save what’s on screen.">
 
 **Save Instagram photos, reels, stories, and highlights to your Android gallery.**
 
