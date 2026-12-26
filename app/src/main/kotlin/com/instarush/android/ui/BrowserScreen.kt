@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -76,6 +77,7 @@ import com.instarush.domain.model.BrowserPhase
 import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.port.DownloadUiState
+import com.instarush.domain.port.MediaSizePort
 import com.instarush.platform.BrowserSession
 
 @Composable
@@ -83,6 +85,7 @@ fun BrowserScreen(
     viewModel: BrowserViewModel,
     holder: BrowserSessionHolder,
     modifier: Modifier = Modifier,
+    mediaSize: MediaSizePort? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by holder.sessionState.collectAsStateWithLifecycle()
@@ -155,6 +158,7 @@ fun BrowserScreen(
     state.candidate?.let { candidate ->
         ConfirmSaveDialog(
             candidate = candidate,
+            mediaSize = mediaSize,
             previewPng = state.candidatePreviewPng,
             onConfirm = viewModel::onConfirmSave,
             onCancel = viewModel::onCancelConfirmation,
@@ -210,9 +214,9 @@ private fun BrowserContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    painter = painterResource(R.drawable.instarush_logo),
                     contentDescription = null,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
                 )
                 Text(
                     text = stringResource(R.string.app_name),
@@ -435,8 +439,14 @@ private fun BrowserActions(
         } else {
             state.displayedMessage
         }
-        StatusMessage(message)
-        DownloadProgressLine(state = state)
+        val running = state.download as? DownloadUiState.Running
+        val savedBytes = (state.download as? DownloadUiState.Completed)?.savedBytes
+        if (running != null && !state.clearing) {
+            if (!running.preparingVideo) StatusMessage(message)
+            DownloadProgressLine(running, Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        } else {
+            StatusMessage(message, savedBytes)
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -477,10 +487,14 @@ private fun BrowserActions(
 }
 
 @Composable
-private fun StatusMessage(message: UiMessage) {
+private fun StatusMessage(message: UiMessage, savedBytes: Long? = null) {
     if (message == UiMessage.Initial || message == UiMessage.VisibleReady || message == UiMessage.Loading) return
     Text(
-        text = stringResource(message.toStringRes()),
+        text = if (message == UiMessage.Saved && savedBytes != null) {
+            stringResource(R.string.saved_with_size, localizedBytes(savedBytes))
+        } else {
+            stringResource(message.toStringRes())
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
@@ -489,34 +503,9 @@ private fun StatusMessage(message: UiMessage) {
 }
 
 @Composable
-private fun DownloadProgressLine(state: BrowserUiState) {
-    val running = state.download as? DownloadUiState.Running ?: return
-    val copied = formatBytes(running.bytesCopied)
-    val declaredTotal = running.totalBytes
-    val label = if (declaredTotal != null) {
-        stringResource(R.string.download_progress_of, copied, formatBytes(declaredTotal))
-    } else {
-        stringResource(R.string.download_progress, copied)
-    }
-    Text(
-        text = label,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-    val total = running.totalBytes
-    if (total != null && total > 0L) {
-        LinearProgressIndicator(
-            progress = { (running.bytesCopied.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-        )
-    }
-}
-
-@Composable
 private fun ConfirmSaveDialog(
     candidate: MediaCandidate,
+    mediaSize: MediaSizePort?,
     previewPng: ByteArray?,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
@@ -547,12 +536,7 @@ private fun ConfirmSaveDialog(
                             .aspectRatio(previewBitmap.width.toFloat() / previewBitmap.height),
                     )
                 }
-                if (candidate.width > 0 && candidate.height > 0) {
-                    Text(
-                        stringResource(R.string.media_dimensions, candidate.width, candidate.height),
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
+                MediaDownloadDetails(candidate, mediaSize, Modifier.padding(bottom = 8.dp))
                 if (candidate.hasSeparateAudio) {
                     Text(
                         stringResource(R.string.video_tracks_info),

@@ -145,6 +145,11 @@ interface MediaDownloaderPort {
     ): Long
 }
 
+/** Looks up the transfer size without downloading the file. */
+fun interface MediaSizePort {
+    suspend fun transferBytes(request: DownloadRequest): Long?
+}
+
 /** Estado observable de la descarga orquestada (puente dominio ↔ UI/servicio). */
 sealed interface DownloadUiState {
 
@@ -153,10 +158,11 @@ sealed interface DownloadUiState {
     data class Running(
         val bytesCopied: Long,
         val totalBytes: Long? = null,
+        val preparingVideo: Boolean = false,
     ) : DownloadUiState
 
     /** URI opaca del archivo publicado en galería. */
-    data class Completed(val savedUri: String) : DownloadUiState
+    data class Completed(val savedUri: String, val savedBytes: Long? = null) : DownloadUiState
 
     data class Failed(val error: AppError) : DownloadUiState
 }

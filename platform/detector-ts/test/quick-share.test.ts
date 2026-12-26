@@ -31,8 +31,8 @@ function setup(path: string, source: QuickShareRegistry): void {
 
 function photo(id: string, owner = "lucia") {
   return { id, media_type: 1, user: { username: owner }, image_versions2: { candidates: [
-    { url: `${cdn}/${id}-thumb.jpg`, width: 320 },
-    { url: `${cdn}/${id}-full.jpg`, width: 1080 },
+    { url: `${cdn}/${id}-thumb.jpg`, width: 320, height: 400 },
+    { url: `${cdn}/${id}-full.jpg`, width: 1080, height: 1350 },
   ] } };
 }
 
@@ -41,7 +41,9 @@ function registry(metadata: ShareMetadata, stories: QuickShareRegistry["storyLis
 }
 
 test("a mixed carousel keeps Instagram order and the shared position", () => {
-  const metadata = new ShareMetadata(id => id === "2" ? { url: `${cdn}/2.mp4`, audioUrl: `${cdn}/2.m4a` } : null);
+  const metadata = new ShareMetadata(id => id === "2" ? {
+    url: `${cdn}/2.mp4`, audioUrl: `${cdn}/2.m4a`, width: 720, height: 1280,
+  } : null);
   const items = [photo("1"), { id: "2", media_type: 2, display_url: `${cdn}/2-poster.jpg` }, photo("3")];
   metadata.observe({ id: "9", code: "Car", media_type: 8, carousel_media: items });
   items.forEach(item => metadata.observe(item));
@@ -55,6 +57,7 @@ test("a mixed carousel keeps Instagram order and the shared position", () => {
     ["image", `${cdn}/1-full.jpg`], ["video", `${cdn}/2.mp4`], ["image", `${cdn}/3-full.jpg`],
   ]);
   assert.equal((result.items[1] as { audioUrl?: string }).audioUrl, `${cdn}/2.m4a`);
+  assert.deepEqual(result.items.map(item => [item.width, item.height]), [[1080, 1350], [720, 1280], [1080, 1350]]);
 });
 
 test("pure photo metadata keeps previews separate and conflicting order is rejected", () => {

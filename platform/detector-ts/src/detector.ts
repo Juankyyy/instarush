@@ -336,8 +336,8 @@ export function detectVisible(
     kind: selected.video ? "video" : "image",
     url,
     audioUrl: resolvedVideo?.audioUrl,
-    width: selected.width,
-    height: selected.height,
+    width: resolvedVideo ? resolvedVideo.width ?? 0 : selected.width,
+    height: resolvedVideo ? resolvedVideo.height ?? 0 : selected.height,
     region: {
       left: selected.rect.left / Math.max(1, viewport.right),
       top: selected.rect.top / Math.max(1, viewport.bottom),

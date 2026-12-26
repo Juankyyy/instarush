@@ -2,6 +2,7 @@ package com.instarush.platform.download
 
 import com.instarush.domain.error.AppError
 import com.instarush.domain.error.DomainException
+import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.policy.MediaMimePolicy
 import com.instarush.domain.model.MediaKind
 import kotlinx.coroutines.CancellationException
@@ -89,7 +90,32 @@ class OkHttpMediaDownloaderTest {
         )
         assertEquals(15L, copied)
         assertEquals("fake-jpeg-bytes", sink.toString(Charsets.UTF_8.name()))
+        assertEquals(0L to 15L, progress.first())
         assertEquals(15L to 15L, progress.last())
+    }
+
+    @Test
+    fun `size probe uses the complete length from a one-byte range after HEAD has no length`() = runBlocking {
+        val localClient = OkHttpClient.Builder().followRedirects(false).addInterceptor { chain ->
+            val request = chain.request()
+            chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+        }.build()
+        val sizeProbe = OkHttpMediaDownloader(client = localClient)
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/jpeg").removeHeader("Content-Length"))
+        server.enqueue(
+            MockResponse().setResponseCode(206).setHeader("Content-Type", "image/jpeg")
+                .setHeader("Content-Range", "bytes 0-0/32000").setBody("x"),
+        )
+
+        val size = sizeProbe.transferBytes(
+            DownloadRequest.Single("https://scontent.cdninstagram.com/photo.jpg", MediaKind.Image),
+        )
+
+        assertEquals(32000L, size)
+        assertEquals("HEAD", server.takeRequest(1, TimeUnit.SECONDS)?.method)
+        val range = server.takeRequest(1, TimeUnit.SECONDS)
+        assertEquals("GET", range?.method)
+        assertEquals("bytes=0-0", range?.getHeader("Range"))
     }
 
     @Test

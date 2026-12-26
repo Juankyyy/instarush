@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.png" width="740" alt="InstaRush">
+<img src="assets/banner.png" width="740" alt="InstaRush — Save what’s on screen.">
 
 **Save Instagram photos, reels, stories, and highlights to your Android gallery.**
 
@@ -46,8 +46,12 @@ Open the content you want to save, tap **Share**, and choose how to open it:
 
 - **InstaRush** opens the shared link in the built-in browser. When the photo or video you want is on
   screen, tap **Detectar archivo** (Detect file), then **Guardar** (Save).
-- **InstaRush Quick** opens the quick download window. Pick the photo or video and tap **Descargar**
-  (Download). For a carousel, swipe or tap a thumbnail, then tap **Descargar selección** (Download selection).
+- **InstaRush Quick** opens the quick download window, whose header shows the same name. Pick the photo or
+  video and tap **Descargar** (Download). For a carousel, swipe or tap a thumbnail, then tap
+  **Descargar selección** (Download selection).
+
+If Android groups both destinations under the main InstaRush icon, tap the group and choose
+**InstaRush Quick** by name. Quick has a green icon when the share sheet shows it separately.
 
 In **InstaRush Quick**, from a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
 **Publicaciones** (Posts). In **Destacadas**, open a collection, pick a photo or video, and tap
@@ -61,6 +65,11 @@ profile photo from any tab.
 2. Leave the photo or video you want on screen. If you're in a carousel or a highlight, go to the
    exact item first.
 3. Tap **Detectar archivo** (Detect file), then **Guardar** (Save).
+
+The confirmation dialog and **InstaRush Quick** show the selected file's dimensions and size when
+available. The download bar shows how much has downloaded, the total and the percentage. If the
+server doesn't provide the total, the bar still shows how much has downloaded. Videos with separate
+audio show **Preparando vídeo…** (Preparing video) while the app joins both tracks.
 
 Find your downloads in the **InstaRush** album in your gallery (`DCIM/InstaRush`). In the browser,
 **Ver archivo** (View file) opens the last saved file. The gear opens **Ajustes** (Settings), where

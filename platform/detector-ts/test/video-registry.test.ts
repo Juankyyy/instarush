@@ -554,6 +554,9 @@ test("Detectar archivo resolves separate tracks when a highlight player exposes 
   const audioUrl = `${cdn}/audio.mp4`;
   const track = (url: string, mime: string, codec: string) => ({
     getAttribute: (name: string) => ({ mimeType: mime, codecs: codec })[name as "mimeType" | "codecs"] ?? null,
+    parentElement: mime === "video/mp4" ? {
+      getAttribute: (name: string) => ({ width: "1080", height: "1920" })[name as "width" | "height"] ?? null,
+    } : null,
     children: [{ localName: "BaseURL", textContent: url }],
   });
   const tracks = [track(firstVideo, "video/mp4", "avc1"), track(audioUrl, "audio/mp4", "mp4a")];
@@ -580,6 +583,7 @@ test("Detectar archivo resolves separate tracks when a highlight player exposes 
     assert.equal(result.kind, "video");
     assert.equal(result.url, firstVideo);
     assert.equal(result.audioUrl, audioUrl);
+    assert.deepEqual([result.width, result.height], [1080, 1920]);
     assert.equal(result.diagnostics.highlight.lookup, "position");
   }
 });

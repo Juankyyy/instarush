@@ -168,7 +168,13 @@ internal object SharedPayloadMapper {
         val url = json.optString("url").takeIf(MediaUrlPolicy::isProgressiveMediaUrl)
         val audio = json.optString("audioUrl").takeIf(String::isNotBlank)
         val candidate = if (url != null && (audio == null || kind == MediaKind.Video && audio != url)) {
-            MediaCandidate(kind, url, audio).takeIf { DownloadRequestPolicy.validate(it.toDownloadRequest()) == null }
+            MediaCandidate(
+                kind = kind,
+                url = url,
+                audioUrl = audio,
+                width = json.optInt("width").coerceAtLeast(0),
+                height = json.optInt("height").coerceAtLeast(0),
+            ).takeIf { DownloadRequestPolicy.validate(it.toDownloadRequest()) == null }
         } else {
             null
         }

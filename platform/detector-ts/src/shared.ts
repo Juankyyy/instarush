@@ -76,13 +76,27 @@ export function mediaId(value: unknown): string | null {
 /** Video metadata captured from the page. A null shortcode rules out permalink matching. */
 export interface StoryEntry {
   progressive?: string;
+  progressiveDimensions?: MediaDimensions;
   manifest?: string;
   posters: string[];
   shortcode?: string | null;
 }
 
+export interface MediaDimensions {
+  width: number;
+  height: number;
+}
+
+export function mediaDimensions(rawWidth: unknown, rawHeight: unknown): MediaDimensions | undefined {
+  const width = typeof rawWidth === "number" || typeof rawWidth === "string" ? Number(rawWidth) : 0;
+  const height = typeof rawHeight === "number" || typeof rawHeight === "string" ? Number(rawHeight) : 0;
+  if (Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0) {
+    return { width, height };
+  }
+}
+
 /** Resultado de resolver la story visible. */
-export interface StorySource {
+export interface StorySource extends Partial<MediaDimensions> {
   url?: string;
   audioUrl?: string;
   unsupported?: boolean;

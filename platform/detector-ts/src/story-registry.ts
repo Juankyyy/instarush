@@ -1,4 +1,4 @@
-import { cdnUrl, mediaId, progressiveUrl, type HighlightDiagnostics, type StoryEntry, type StorySource } from "./shared.ts";
+import { cdnUrl, mediaDimensions, mediaId, progressiveUrl, type HighlightDiagnostics, type StoryEntry, type StorySource } from "./shared.ts";
 import { mp4Tracks } from "./manifest.ts";
 import { ShareMetadata } from "./share-metadata.ts";
 import { highlightIdFromPath } from "./story-route.ts";
@@ -109,8 +109,8 @@ function register(item: JsonObject): void {
     .filter((v): v is JsonObject => asObject(v) !== null)
     .slice(0, 16)
     .sort((a, b) => (Number(b["width"]) || 0) - (Number(a["width"]) || 0));
-  const progressive =
-    versions.map((v) => progressiveUrl(v["url"])).find(Boolean) ??
+  const variant = versions.find((v) => progressiveUrl(v["url"]));
+  const progressive = progressiveUrl(variant?.["url"]) ??
     progressiveUrl(item["video_url"]) ??
     undefined;
 
@@ -130,6 +130,8 @@ function register(item: JsonObject): void {
   const previous = entries.get(id);
   const entry: StoryEntry = {
     progressive: progressive ?? previous?.progressive,
+    progressiveDimensions: mediaDimensions(variant?.["width"], variant?.["height"]) ??
+      ((!progressive || progressive === previous?.progressive) ? previous?.progressiveDimensions : undefined),
     manifest:
       (typeof manifestRaw === "string" && manifestRaw.length < 262144 ? manifestRaw : undefined) ??
       previous?.manifest,
@@ -644,7 +646,7 @@ function scanScripts(): void {
 
 function videoSource(entry: StoryEntry | null | undefined): StorySource | null {
   if (!entry) return null;
-  if (entry.progressive) return { url: entry.progressive };
+  if (entry.progressive) return { url: entry.progressive, ...entry.progressiveDimensions };
   return entry.manifest ? (mp4Tracks(entry.manifest) ?? { unsupported: true }) : null;
 }
 

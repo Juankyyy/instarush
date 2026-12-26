@@ -1,4 +1,4 @@
-import { progressiveUrl, type StorySource } from "./shared.ts";
+import { mediaDimensions, progressiveUrl, type StorySource } from "./shared.ts";
 
 /**
  * Parser DASH: solo MP4 estático de un periodo, sin cifrado, sin
@@ -27,7 +27,7 @@ export function mp4Tracks(
     return null;
   }
 
-  let video: { url: string; width: number } | null = null;
+  let video: { url: string; width: number; height: number } | null = null;
   let audio: { url: string; bandwidth: number } | null = null;
   let hasAudio = Array.from(mpd.querySelectorAll("AdaptationSet")).some(
     (set) =>
@@ -46,8 +46,9 @@ export function mp4Tracks(
     const url = base ? progressiveUrl(base.textContent?.trim()) : null;
     if (!url) continue;
     if (mime === "video/mp4" && /^(avc[13]|hev1|hvc1)(\.|$)/i.test(codec)) {
-      const width = Number(representation.getAttribute("width")) || 0;
-      if (!video || width > video.width) video = { url, width };
+      const width = Number(representation.getAttribute("width") || set?.getAttribute("width")) || 0;
+      const height = Number(representation.getAttribute("height") || set?.getAttribute("height")) || 0;
+      if (!video || width > video.width) video = { url, width, height };
     }
     if (mime === "audio/mp4" && /^mp4a(\.|$)/i.test(codec)) {
       const bandwidth = Number(representation.getAttribute("bandwidth")) || 0;
@@ -56,5 +57,5 @@ export function mp4Tracks(
   }
 
   if (!video || (hasAudio && !audio) || (audio && video.url === audio.url)) return null;
-  return { url: video.url, audioUrl: audio?.url };
+  return { url: video.url, audioUrl: audio?.url, ...mediaDimensions(video.width, video.height) };
 }
