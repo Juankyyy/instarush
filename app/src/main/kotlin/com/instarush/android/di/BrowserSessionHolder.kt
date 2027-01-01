@@ -1,10 +1,12 @@
 package com.instarush.android.di
 
 import com.instarush.domain.port.BrowserPort
+import com.instarush.domain.port.InstagramSessionPort
 import com.instarush.domain.port.MediaDetectorPort
 import com.instarush.domain.port.PreviewCapturePort
 import com.instarush.domain.port.SessionEraserPort
 import com.instarush.platform.BrowserSession
+import com.instarush.platform.browser.InstagramCookies
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +21,7 @@ data class BrowserPorts(
     val detector: MediaDetectorPort,
     val eraser: SessionEraserPort,
     val preview: PreviewCapturePort,
+    val instagramSession: InstagramSessionPort = InstagramSessionPort { null },
 )
 
 /** Puente entre la sesión ligada a la Activity y el ViewModel que la sobrevive. */
@@ -41,6 +44,7 @@ class BrowserSessionHolder {
             detector = session.detector,
             eraser = session.eraser,
             preview = session.preview,
+            instagramSession = InstagramCookies,
         )
     }
 

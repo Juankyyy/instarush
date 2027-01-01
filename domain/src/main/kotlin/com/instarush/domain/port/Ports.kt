@@ -4,6 +4,7 @@ import com.instarush.domain.error.AppError
 import com.instarush.domain.model.BrowserSnapshot
 import com.instarush.domain.model.DetectionResult
 import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.InstagramCookieSummary
 import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.VisibleRegion
 import kotlinx.coroutines.flow.Flow
@@ -68,6 +69,11 @@ interface SharedPagePort {
 /** Borrado completo de sesión y datos de navegación. true = borrado completo. */
 interface SessionEraserPort {
     suspend fun erase(): Boolean
+}
+
+fun interface InstagramSessionPort {
+    /** Summary of a local signed-in session, or null if no session cookie is present. */
+    fun cookieSummary(): InstagramCookieSummary?
 }
 
 /**

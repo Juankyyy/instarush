@@ -71,6 +71,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.instarush.android.R
 import com.instarush.android.di.BrowserSessionHolder
@@ -91,6 +93,7 @@ fun BrowserScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by holder.sessionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshInstagramCookies() }
 
     LaunchedEffect(viewModel) {
         viewModel.effectFlow.collect { effect ->
@@ -170,7 +173,11 @@ fun BrowserScreen(
     if (state.confirmClearOpen) {
         AlertDialog(
             onDismissRequest = viewModel::onDismissSignOut,
-            title = { Text(stringResource(R.string.sign_out)) },
+            title = {
+                val title = if (state.instagramCookies != null) R.string.sign_out_title
+                else R.string.clear_browser_data_title
+                Text(stringResource(title))
+            },
             text = { Text(stringResource(R.string.sign_out_body)) },
             confirmButton = {
                 TextButton(onClick = viewModel::onConfirmSignOut) {

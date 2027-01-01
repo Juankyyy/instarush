@@ -5,6 +5,7 @@ import com.instarush.android.di.BrowserPorts
 import com.instarush.domain.model.BrowserSnapshot
 import com.instarush.domain.model.DetectionResult
 import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.InstagramCookieSummary
 import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.model.PageStatus
@@ -191,6 +192,22 @@ class BrowserViewModelTest {
             com.instarush.domain.model.BrowserPhase.Browsing,
             h.viewModel.uiState.value.phase,
         )
+    }
+
+    @Test
+    fun `settings refresh reflects changes in the local session`() = runTest(testDispatcher) {
+        val h = Harness()
+        val signedIn = InstagramCookieSummary(3, 512)
+        var summary: InstagramCookieSummary? = signedIn
+        h.sessions.value = h.sessions.value!!.copy(instagramSession = { summary })
+        advanceUntilIdle()
+
+        h.viewModel.onSettingsPressed()
+        assertEquals(signedIn, h.viewModel.uiState.value.instagramCookies)
+
+        summary = null
+        h.viewModel.refreshInstagramCookies()
+        assertNull(h.viewModel.uiState.value.instagramCookies)
     }
 
     @Test

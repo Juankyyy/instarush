@@ -120,12 +120,11 @@ internal class QuickShareViewModel(
         val current = _state.value
         if (current.profile != null && !current.showingDetail && current.tab == ProfileTab.Stories) {
             if (current.stories?.items?.indices?.contains(index) != true) return
-            _state.update { it.copy(selectedStory = index) }
+            _state.update { it.copy(selectedStory = index).withSelectedDownload() }
         } else {
             if (current.media?.items?.indices?.contains(index) != true) return
-            _state.update { it.copy(selectedIndex = index) }
+            _state.update { it.copy(selectedIndex = index).withSelectedDownload() }
         }
-        showSelectedDownload()
     }
 
     fun selectPost(post: SharedPost) {
@@ -156,10 +155,9 @@ internal class QuickShareViewModel(
         val profile = _state.value.profile ?: return
         if (tab == _state.value.tab || _state.value.showingDetail) return
         pageJob?.cancel()
-        _state.update { it.copy(tab = tab, loading = false, issue = null, loadingMore = false) }
         destination = if (tab == ProfileTab.Stories) Destination.Stories else Destination.Root
         target = if (tab == ProfileTab.Stories) "${InstagramUrlPolicy.HOME}stories/${profile.username}/" else root
-        showSelectedDownload()
+        _state.update { it.copy(tab = tab, loading = false, issue = null, loadingMore = false).withSelectedDownload() }
         if ((tab == ProfileTab.Stories && _state.value.stories == null) ||
             (tab == ProfileTab.Highlights && profile.highlights.isEmpty())
         ) resolve()
@@ -436,32 +434,30 @@ internal class QuickShareViewModel(
     private fun display(content: SharedContent.Media, requested: Destination) {
         _state.update {
             if (requested == Destination.Stories) {
-                it.copy(stories = content, selectedStory = content.selectedIndex, loading = false)
+                it.copy(stories = content, selectedStory = content.selectedIndex, loading = false).withSelectedDownload()
             } else {
-                it.copy(media = content, selectedIndex = content.selectedIndex, loading = false)
+                it.copy(media = content, selectedIndex = content.selectedIndex, loading = false).withSelectedDownload()
             }
         }
-        showSelectedDownload()
     }
 
     private fun fail(issue: ShareIssue) {
         _state.update { it.copy(loading = false, issue = issue) }
     }
 
-    private fun fileKey(): String? {
-        val asset = _state.value.selectedMedia ?: return null
-        return "$target|${asset.id}"
-    }
+    private fun fileKey(state: QuickShareState = _state.value): String? =
+        state.selectedMedia?.let { "$target|${it.id}" }
 
     private fun showSelectedDownload() {
-        val key = fileKey()
-        _state.update {
-            it.copy(
-                download = lastDownload?.takeIf { download -> download.key == key }?.state ?: DownloadUiState.Idle,
-                frameDownload = lastFrameDownload?.takeIf { download -> download.key == key }?.state
-                    ?: DownloadUiState.Idle,
-            )
-        }
+        _state.update { it.withSelectedDownload() }
+    }
+
+    private fun QuickShareState.withSelectedDownload(): QuickShareState {
+        val key = fileKey(this)
+        return copy(
+            download = lastDownload?.takeIf { it.key == key }?.state ?: DownloadUiState.Idle,
+            frameDownload = lastFrameDownload?.takeIf { it.key == key }?.state ?: DownloadUiState.Idle,
+        )
     }
 
     private companion object {

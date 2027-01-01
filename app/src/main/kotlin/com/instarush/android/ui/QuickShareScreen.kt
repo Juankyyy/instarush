@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.instarush.android.R
+import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.SharedContentKind
@@ -149,17 +151,22 @@ internal fun QuickShareScreen(
                             onClose = onClose,
                             onBack = if (state.showingDetail) ({ viewModel.back() }) else null,
                         )
+                        val weight = if (state.loading || state.issue != null) null else {
+                            state.selectedMedia?.candidate?.let { quickFileWeight(it, state.download, mediaSize) }
+                        }
                         if (profile != null) {
-                            ProfilePanel(state, profile, previews, mediaSize, viewModel)
+                            ProfilePanel(state, profile, previews, mediaSize, weight, viewModel)
                         } else {
                             state.media?.let { media ->
                                 if (media.kind == SharedContentKind.HighlightCollection) {
                                     StoryStrip(
                                         media, state.selectedIndex, R.string.share_highlight_story_item,
-                                        previews, viewModel::select,
+                                        previews, weight, viewModel::select,
                                     )
                                 } else {
-                                    MediaPanel(media, previews, viewModel::select)
+                                    key(media) {
+                                        MediaPanel(media, state.selectedIndex, previews, weight, viewModel::select)
+                                    }
                                 }
                             }
                         }
@@ -177,7 +184,7 @@ internal fun QuickShareScreen(
                             state.selectedMedia != null -> {
                                 val asset = state.selectedMedia!!
                                 SavePanel(
-                                    state, asset, mediaSize,
+                                    state, asset,
                                     onSave = { viewModel.downloadSelected() },
                                     onSaveFrame = { viewModel.downloadSelected(asFrame = true) },
                                 )
@@ -301,18 +308,25 @@ private fun Preview(
 }
 
 @Composable
-private fun MediaPanel(media: SharedContent.Media, previews: SharedPreviewLoader, onSelect: (Int) -> Unit) {
+private fun MediaPanel(
+    media: SharedContent.Media,
+    selectedIndex: Int,
+    previews: SharedPreviewLoader,
+    weight: String?,
+    onSelect: (Int) -> Unit,
+) {
     val isStory = media.kind == SharedContentKind.Story || media.kind == SharedContentKind.Highlight
     val label = stringResource(R.string.preview_description)
     if (media.kind != SharedContentKind.Carousel) {
-        val asset = media.items.firstOrNull() ?: return
+        val asset = media.items.getOrNull(selectedIndex) ?: return
         Box(Modifier.fillMaxWidth().height(if (isStory) 238.dp else 198.dp).clip(RoundedCornerShape(18.dp))) {
             Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
             if (asset.kind == MediaKind.Video) VideoTag(Modifier.align(Alignment.BottomStart).padding(8.dp))
+            if (weight != null) Chip(weight, Modifier.align(Alignment.BottomEnd).padding(8.dp))
         }
         return
     }
-    val pager = rememberPagerState(initialPage = media.selectedIndex) { media.items.size }
+    val pager = rememberPagerState(initialPage = selectedIndex) { media.items.size }
     val scope = rememberCoroutineScope()
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect(onSelect) }
     Box(Modifier.fillMaxWidth().height(198.dp).clip(RoundedCornerShape(18.dp))) {
@@ -321,6 +335,9 @@ private fun MediaPanel(media: SharedContent.Media, previews: SharedPreviewLoader
             Box(Modifier.fillMaxSize()) {
                 Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
                 if (asset.kind == MediaKind.Video) VideoTag(Modifier.align(Alignment.BottomStart).padding(8.dp))
+                if (index == selectedIndex && weight != null) {
+                    Chip(weight, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                }
             }
         }
         Chip(stringResource(R.string.share_selection_count, pager.currentPage + 1, media.items.size),
@@ -359,6 +376,7 @@ private fun ProfilePanel(
     profile: SharedContent.Profile,
     previews: SharedPreviewLoader,
     mediaSize: MediaSizePort,
+    weight: String?,
     viewModel: QuickShareViewModel,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -370,26 +388,34 @@ private fun ProfilePanel(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        val downloadLabel = stringResource(R.string.share_download_avatar)
+        val avatarSaved = state.avatarDownload is DownloadUiState.Completed
+        val downloadLabel = stringResource(
+            if (avatarSaved) R.string.share_avatar_saved else R.string.share_download_avatar,
+        )
         FilledTonalButton(
             onClick = viewModel::downloadAvatar,
             enabled = state.canDownloadAvatar,
             modifier = Modifier.widthIn(max = 156.dp).heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         ) {
-            Icon(
-                painterResource(R.drawable.ic_download),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
+            if (!avatarSaved) {
+                Icon(
+                    painterResource(R.drawable.ic_download),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Text(
-                stringResource(R.string.share_avatar),
-                modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics { contentDescription = downloadLabel },
+                stringResource(if (avatarSaved) R.string.share_saved else R.string.share_avatar),
+                modifier = Modifier.padding(start = if (avatarSaved) 0.dp else 6.dp)
+                    .clearAndSetSemantics { contentDescription = downloadLabel },
             )
         }
     }
     if (state.avatarDownload == DownloadUiState.Idle || state.avatarDownload is DownloadUiState.Failed) {
-        profile.avatar?.candidate?.let { MediaDownloadDetails(it, mediaSize) }
+        profile.avatar?.candidate?.let {
+            MediaDownloadDetails(it, mediaSize, unknownDimensions = R.string.share_dimensions_unknown)
+        }
     }
     if (state.avatarDownload != DownloadUiState.Idle) {
         DownloadFeedback(state.avatarDownload)
@@ -420,7 +446,7 @@ private fun ProfilePanel(
     }
     when (state.tab) {
         ProfileTab.Stories -> state.stories?.let { stories ->
-            StoryStrip(stories, state.selectedStory, R.string.share_story_item, previews, viewModel::select)
+            StoryStrip(stories, state.selectedStory, R.string.share_story_item, previews, weight, viewModel::select)
         }
         ProfileTab.Highlights -> if (profile.highlights.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,6 +477,7 @@ private fun StoryStrip(
     selectedIndex: Int,
     itemLabel: Int,
     previews: SharedPreviewLoader,
+    weight: String?,
     onSelect: (Int) -> Unit,
 ) {
     val list = rememberLazyListState(selectedIndex)
@@ -459,7 +486,7 @@ private fun StoryStrip(
             Tile(
                 asset.previewUrl, stringResource(itemLabel, index + 1),
                 asset.kind == MediaKind.Video, false, index == selectedIndex, previews,
-                Modifier.size(width = 104.dp, height = 133.dp),
+                Modifier.size(width = 104.dp, height = 133.dp), weight = weight.takeIf { index == selectedIndex },
             ) { onSelect(index) }
         }
     }
@@ -508,6 +535,7 @@ private fun Tile(
     active: Boolean,
     previews: SharedPreviewLoader,
     modifier: Modifier,
+    weight: String? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -519,6 +547,7 @@ private fun Tile(
     ) {
         Preview(url, previews, null, Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(8.dp)))
         if (carousel || video) Chip(if (carousel) "▣" else "▶", Modifier.align(Alignment.TopEnd).padding(4.dp))
+        if (weight != null) Chip(weight, Modifier.align(Alignment.BottomEnd).padding(8.dp))
     }
 }
 
@@ -540,10 +569,19 @@ private fun VideoTag(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun quickFileWeight(candidate: MediaCandidate, download: DownloadUiState, mediaSize: MediaSizePort): String {
+    val savedBytes = (download as? DownloadUiState.Completed)?.savedBytes
+    if (savedBytes != null) return localizedBytes(savedBytes)
+    val size = rememberTransferSize(candidate, mediaSize) ?: return stringResource(R.string.share_weight_loading)
+    val bytes = size.bytes ?: return stringResource(R.string.share_weight_unknown)
+    val weight = localizedBytes(bytes)
+    return if (candidate.hasSeparateAudio) stringResource(R.string.share_weight_estimated, weight) else weight
+}
+
+@Composable
 private fun SavePanel(
     state: QuickShareState,
     asset: SharedMedia,
-    mediaSize: MediaSizePort,
     onSave: () -> Unit,
     onSaveFrame: () -> Unit,
 ) {
@@ -562,7 +600,13 @@ private fun SavePanel(
         else -> R.string.share_download
     }
     if (frame !is DownloadUiState.Running && (download == DownloadUiState.Idle || download is DownloadUiState.Failed)) {
-        asset.candidate?.let { MediaDownloadDetails(it, mediaSize) }
+        asset.candidate?.let {
+            Text(
+                mediaDimensions(it, R.string.share_dimensions_unknown),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     Button(
         onClick = onSave,
@@ -592,19 +636,17 @@ private fun SavePanel(
 
 @Composable
 private fun DownloadFeedback(download: DownloadUiState, busy: Boolean = false) {
-    if (download is DownloadUiState.Running) {
-        DownloadProgressLine(download)
-    }
-    val savedBytes = (download as? DownloadUiState.Completed)?.savedBytes
     val status = when {
+        download is DownloadUiState.Running -> {
+            DownloadProgressLine(download)
+            return
+        }
         download is DownloadUiState.Failed -> download.error.toUiMessage().toStringRes()
-        download is DownloadUiState.Completed -> R.string.saved
-        busy && download !is DownloadUiState.Running -> R.string.share_download_busy
-        else -> R.string.share_album
+        download == DownloadUiState.Idle && busy -> R.string.share_download_busy
+        else -> return
     }
     Text(
-        if (savedBytes != null) stringResource(R.string.saved_with_size, localizedBytes(savedBytes))
-        else stringResource(status),
+        stringResource(status),
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,

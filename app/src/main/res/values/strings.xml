@@ -5,6 +5,20 @@
     <string name="settings">Ajustes</string>
     <string name="settings_browser">Navegador</string>
     <string name="settings_account">Cuenta de Instagram</string>
+    <string name="instagram_name">Instagram</string>
+    <string name="instagram_signed_in">Sesión iniciada</string>
+    <string name="instagram_cookies">Cookies</string>
+    <plurals name="instagram_cookie_summary">
+        <item quantity="one">%1$d cookie · %2$s</item>
+        <item quantity="other">%1$d cookies · %2$s</item>
+    </plurals>
+    <string name="settings_about">Acerca de</string>
+    <string name="settings_about_version">%1$s v%2$s</string>
+    <string name="settings_about_description">Guarda fotos, vídeos, reels e historias de Instagram directamente en tu dispositivo.</string>
+    <string name="settings_about_repository">Repositorio</string>
+    <string name="settings_about_latest_release">Última versión</string>
+    <string name="settings_about_report_issue">Reportar un error</string>
+    <string name="settings_about_link_unavailable">No hay una app disponible para abrir el enlace.</string>
     <string name="back">Volver</string>
     <string name="browser_back">Atrás</string>
     <string name="reload_page">Recargar</string>
@@ -67,10 +81,12 @@
     <string name="sign_in">Iniciar sesión</string>
     <string name="sign_in_summary">Abrir Instagram para iniciar sesión</string>
     <string name="reopen">Reabrir último enlace</string>
-    <string name="sign_out">Borrar sesión local</string>
-    <string name="sign_out_summary">Los archivos guardados se conservan</string>
-    <string name="sign_out_body">Se cerrará la sesión en esta app. Los archivos de la galería se conservarán.</string>
-    <string name="clear">Borrar</string>
+    <string name="sign_out">Eliminar las cookies y cerrar sesión</string>
+    <string name="sign_out_title">¿Eliminar las cookies?</string>
+    <string name="clear_browser_data">Borrar datos de navegación</string>
+    <string name="clear_browser_data_title">¿Borrar los datos de navegación?</string>
+    <string name="sign_out_body">Se eliminarán los datos de navegación locales y se cerrará cualquier sesión de Instagram en esta app. Tus archivos descargados se conservarán.</string>
+    <string name="clear">Eliminar</string>
     <string name="signed_out">Se borraron la sesión y los datos de navegación de esta app.</string>
     <string name="signed_out_legacy">Se cerró la sesión. Para borrar todos los datos web, actualiza Android System WebView o borra el almacenamiento de InstaRush desde Ajustes de Android.</string>
     <string name="download_progress">%1$s descargados · Total desconocido</string>
@@ -105,7 +121,10 @@
     <string name="share_post_item">Publicación %1$d</string>
     <string name="share_username">\@%1$s</string>
     <string name="share_video">Vídeo</string>
-    <string name="share_album">Álbum InstaRush</string>
+    <string name="share_dimensions_unknown">\?×?</string>
+    <string name="share_weight_loading">···</string>
+    <string name="share_weight_unknown">\? KB</string>
+    <string name="share_weight_estimated">≈ %1$s</string>
     <string name="share_download">Descargar</string>
     <string name="share_download_selection">Descargar selección</string>
     <string name="share_download_avatar">Descargar foto de perfil</string>
@@ -114,6 +133,7 @@
     <string name="share_view_post">Ver publicación</string>
     <string name="share_download_busy">Espera a que termine la otra descarga.</string>
     <string name="share_saved">Guardado</string>
+    <string name="share_avatar_saved">Foto de perfil guardada</string>
     <string name="share_retry">Reintentar</string>
     <string name="share_open_browser">Abrir en el navegador</string>
     <string name="share_login_needed">Inicia sesión en InstaRush para acceder a este contenido.</string>

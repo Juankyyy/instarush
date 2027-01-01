@@ -26,9 +26,35 @@ import com.instarush.domain.port.MediaSizePort
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun MediaDownloadDetails(candidate: MediaCandidate, mediaSize: MediaSizePort?, modifier: Modifier = Modifier) {
+internal fun MediaDownloadDetails(
+    candidate: MediaCandidate,
+    mediaSize: MediaSizePort?,
+    modifier: Modifier = Modifier,
+    unknownDimensions: Int = R.string.media_dimensions_unknown,
+) {
+    val size = rememberTransferSize(candidate, mediaSize)
+    val bytes = size?.bytes
+    val weight = when {
+        bytes != null && candidate.hasSeparateAudio ->
+            stringResource(R.string.media_tracks_weight, localizedBytes(bytes))
+        bytes != null -> localizedBytes(bytes)
+        size == null && mediaSize != null -> stringResource(R.string.media_weight_loading)
+        else -> stringResource(R.string.media_weight_unknown)
+    }
+    val details = if (candidate.kind == MediaKind.Video) R.string.media_video_download_details
+    else R.string.media_download_details
+    Text(
+        text = stringResource(details, mediaDimensions(candidate, unknownDimensions), weight),
+        modifier = modifier,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+internal fun rememberTransferSize(candidate: MediaCandidate, mediaSize: MediaSizePort?): TransferSize? {
     val request = candidate.toDownloadRequest()
-    val size = key(request, mediaSize) {
+    return key(request, mediaSize) {
         val result by produceState<TransferSize?>(null) {
             val bytes = try {
                 mediaSize?.transferBytes(request)
@@ -41,30 +67,17 @@ internal fun MediaDownloadDetails(candidate: MediaCandidate, mediaSize: MediaSiz
         }
         result
     }
-    val bytes = size?.bytes
-    val weight = when {
-        bytes != null && candidate.hasSeparateAudio ->
-            stringResource(R.string.media_tracks_weight, localizedBytes(bytes))
-        bytes != null -> localizedBytes(bytes)
-        size == null && mediaSize != null -> stringResource(R.string.media_weight_loading)
-        else -> stringResource(R.string.media_weight_unknown)
-    }
-    val dimensions = if (candidate.width > 0 && candidate.height > 0) {
-        stringResource(R.string.media_dimensions, candidate.width, candidate.height)
-    } else {
-        stringResource(R.string.media_dimensions_unknown)
-    }
-    val details = if (candidate.kind == MediaKind.Video) R.string.media_video_download_details
-    else R.string.media_download_details
-    Text(
-        text = stringResource(details, dimensions, weight),
-        modifier = modifier,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
-private data class TransferSize(val bytes: Long?)
+@Composable
+internal fun mediaDimensions(candidate: MediaCandidate, unknownDimensions: Int): String =
+    if (candidate.width > 0 && candidate.height > 0) {
+        stringResource(R.string.media_dimensions, candidate.width, candidate.height)
+    } else {
+        stringResource(unknownDimensions)
+    }
+
+internal data class TransferSize(val bytes: Long?)
 
 @Composable
 internal fun DownloadProgressLine(running: DownloadUiState.Running, modifier: Modifier = Modifier) {

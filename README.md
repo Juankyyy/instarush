@@ -77,13 +77,16 @@ of Instagram's video. PNG encoding adds no lossy compression. If the audio is a 
 saving a frame downloads only the video track.
 
 The confirmation dialog and **InstaRush Quick** show the selected file's dimensions and size when
-available. The download bar shows how much has downloaded, the total and the percentage. If the
-server doesn't provide the total, the bar still shows how much has downloaded. Videos with separate
+available. Quick uses `?×?` for unknown dimensions and shows the file size in the lower-right corner
+of the preview, updating it to the saved file's size after download. The download bar shows how
+much has downloaded, the total and the percentage. If the server doesn't provide the total,
+the bar still shows how much has downloaded. Videos with separate
 audio show **Preparando vídeo…** (Preparing video) while the app joins both tracks.
 
 Find your downloads in the **InstaRush** album in your gallery (`DCIM/InstaRush`). In the browser,
 **Ver archivo** (View file) opens the last saved file. The gear opens **Ajustes** (Settings), where
-you can reopen your last link and manage your Instagram session. Next to the gear, **Atrás** (Back)
+you can reopen your last link and manage your Instagram session. **Acerca de** (About) shows the
+installed version and links to the repository, latest release, and issue tracker. Next to the gear, **Atrás** (Back)
 returns to the previous page when available, and **Recargar** (Reload) refreshes the current page.
 Only save content you own or have permission to save.
 
@@ -95,7 +98,10 @@ them to an InstaRush server. Detection and processing happen on your device, and
 your Android gallery. The app connects to Instagram and its media servers to load and download
 content; there is no InstaRush backend in that flow.
 
-To clear the local session, choose **Ajustes → Borrar sesión local** (Settings → Clear local session).
+When signed in, **Ajustes → Cuenta de Instagram** (Settings → Instagram account) shows the number and
+approximate size of the cookies available to Instagram's home page. To clear the local session,
+tap the trash icon next to **Cookies** and confirm. If no session is detected, **Borrar datos de
+navegación** (Clear browsing data) is available in the same section.
 
 ## Troubleshooting
 
@@ -111,7 +117,7 @@ To clear the local session, choose **Ajustes → Borrar sesión local** (Setting
   and try again with the video still on screen. Some videos aren't available in a format InstaRush can save.
 - **A download fails.** Check your connection and free space. Each download is limited to 512 MB.
   If Instagram says you're trying too often, try again later.
-- **You want to sign out.** Choose **Ajustes → Borrar sesión local** (Clear local session). Your saved
+- **You want to sign out.** Tap the trash icon under **Ajustes → Cuenta de Instagram**. Your saved
   files stay in the gallery. If InstaRush reports that some browsing data remains, update
   Android System WebView or clear InstaRush's storage in Android Settings.
 
