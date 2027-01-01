@@ -11,7 +11,7 @@ in the **InstaRush** album. Requires Android 10 or later.
 [![Platform](https://img.shields.io/badge/platform-Android%2010%2B-238636?style=flat-square)](#download)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 
-[Download](#download) · [Quick start](#quick-start) ·
+[Download](#download) · [Quick start](#quick-start) · [Privacy](#privacy) ·
 [Troubleshooting](#troubleshooting) · [Development](#development) · [License](#license)
 
 </div>
@@ -39,6 +39,12 @@ The `.sha256` file is optional and lets you verify the download. To update an ex
 open the new APK the same way; Android requires it to be signed with the same key.
 
 ## Quick start
+
+**Sign in to Instagram inside InstaRush before downloading.** Even public reels, posts, and stories
+can fail to download in guest mode: Instagram may show a preview or play a video without exposing
+the media file InstaRush needs. Open **Ajustes → Iniciar sesión** (Settings → Sign in). The built-in
+browser and InstaRush Quick share that session. If you install InstaRush Debug alongside the stable
+app, sign in separately in Debug. Signing in to the official Instagram app does not sign you in here.
 
 ### From the Instagram app
 
@@ -81,14 +87,26 @@ you can reopen your last link and manage your Instagram session. Next to the gea
 returns to the previous page when available, and **Recargar** (Reload) refreshes the current page.
 Only save content you own or have permission to save.
 
+## Privacy
+
+You sign in directly on Instagram's website inside Android WebView. Instagram's session cookies are
+stored locally in WebView on your device. InstaRush does not copy them to a separate store or send
+them to an InstaRush server. Detection and processing happen on your device, and saved files go to
+your Android gallery. The app connects to Instagram and its media servers to load and download
+content; there is no InstaRush backend in that flow.
+
+To clear the local session, choose **Ajustes → Borrar sesión local** (Settings → Clear local session).
+
 ## Troubleshooting
 
 - **Instagram asks you to sign in.** Tap **Iniciar sesión** (Sign in) in the download window or
   **Ajustes → Iniciar sesión** in the browser. Both use Instagram's sign-in page and share a session
   that stays on your device. If the page won't load in the browser, turn on **Vista de ordenador**
   (Desktop view) in **Ajustes**. Turn it off to return to mobile view.
-- **The download window can't load the content.** Tap **Reintentar** (Retry) if available, or
-  **Abrir en el navegador** (Open in browser) to try saving it from there.
+- **The download window can't load the content.** Check that you're signed in inside InstaRush,
+  even if the link is public. Tap **Reintentar** (Retry) if available, or **Abrir en el navegador**
+  (Open in browser) to try saving it from there.
+  Quick verifies that a story or standalone video belongs to the shared link before offering to save it.
 - **The browser can't find or save a video.** Wait for it to load, check that your account can view it,
   and try again with the video still on screen. Some videos aren't available in a format InstaRush can save.
 - **A download fails.** Check your connection and free space. Each download is limited to 512 MB.
