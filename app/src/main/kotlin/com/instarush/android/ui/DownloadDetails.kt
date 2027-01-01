@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.instarush.android.R
 import com.instarush.domain.model.MediaCandidate
+import com.instarush.domain.model.MediaKind
+import com.instarush.domain.port.DownloadPreparation
 import com.instarush.domain.port.DownloadUiState
 import com.instarush.domain.port.MediaSizePort
 import kotlinx.coroutines.CancellationException
@@ -52,8 +54,10 @@ internal fun MediaDownloadDetails(candidate: MediaCandidate, mediaSize: MediaSiz
     } else {
         stringResource(R.string.media_dimensions_unknown)
     }
+    val details = if (candidate.kind == MediaKind.Video) R.string.media_video_download_details
+    else R.string.media_download_details
     Text(
-        text = stringResource(R.string.media_download_details, dimensions, weight),
+        text = stringResource(details, dimensions, weight),
         modifier = modifier,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -69,20 +73,26 @@ internal fun DownloadProgressLine(running: DownloadUiState.Running, modifier: Mo
     val fraction = total?.let { (running.bytesCopied.toDouble() / it).coerceIn(0.0, 1.0) }
     val amount = when {
         total == null || fraction == null -> stringResource(R.string.download_progress, copied)
-        running.preparingVideo -> stringResource(R.string.download_progress_tracks, copied, localizedBytes(total))
+        running.preparation == DownloadPreparation.Video ->
+            stringResource(R.string.download_progress_tracks, copied, localizedBytes(total))
         else -> stringResource(
             R.string.download_progress_of, copied, localizedBytes(total), (fraction * 100).toInt(),
         )
     }
+    val preparationLabel = when (running.preparation) {
+        DownloadPreparation.Video -> R.string.preparing_video
+        DownloadPreparation.Frame -> R.string.preparing_frame
+        null -> null
+    }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (running.preparingVideo) {
+        if (preparationLabel != null) {
             Text(
-                text = stringResource(R.string.preparing_video),
+                text = stringResource(preparationLabel),
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        if (fraction == null || running.preparingVideo) {
+        if (fraction == null || preparationLabel != null) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         } else {
             LinearProgressIndicator(progress = { fraction.toFloat() }, modifier = Modifier.fillMaxWidth())

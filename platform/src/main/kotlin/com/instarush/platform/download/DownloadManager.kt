@@ -9,12 +9,14 @@ import com.instarush.domain.policy.DownloadRequestPolicy
 import com.instarush.domain.policy.MediaMimePolicy
 import com.instarush.domain.port.AppLogger
 import com.instarush.domain.port.DownloadPort
+import com.instarush.domain.port.DownloadPreparation
 import com.instarush.domain.port.DownloadUiState
 import com.instarush.domain.port.GalleryCopyPort
 import com.instarush.domain.port.GallerySession
 import com.instarush.domain.port.GalleryWriterPort
 import com.instarush.domain.port.MediaDownloaderPort
 import com.instarush.domain.port.TrackMuxerPort
+import com.instarush.domain.port.VideoFrameExtractorPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -23,6 +25,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +59,7 @@ class DownloadManager(
     private val gallery: GalleryWriterPort,
     private val galleryCopy: GalleryCopyPort,
     private val muxer: TrackMuxerPort,
+    private val frameExtractor: VideoFrameExtractorPort,
     private val tempRoot: File,
     private val logger: AppLogger,
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
@@ -169,6 +174,7 @@ class DownloadManager(
     private suspend fun execute(request: DownloadRequest): DownloadUiState.Completed = when (request) {
         is DownloadRequest.Single -> executeSingle(request)
         is DownloadRequest.Tracks -> executeTracks(request)
+        is DownloadRequest.VideoFrame -> executeVideoFrame(request)
     }
 
     private suspend fun executeSingle(request: DownloadRequest.Single): DownloadUiState.Completed {
@@ -253,24 +259,48 @@ class DownloadManager(
                 }
                 videoJob.await() + audioJob.await()
             }
-            val preparing = DownloadUiState.Running(transferred, transferred, preparingVideo = true)
-            _state.value = preparing
-            trackedState?.value = preparing
+            updateRunning(DownloadUiState.Running(transferred, transferred, DownloadPreparation.Video))
             val muxStartedAt = System.nanoTime()
             muxer.mux(videoFile, audioFile, mergedFile)
             logger.event("mux", durationMs = elapsedMs(muxStartedAt))
-            val savedBytes = mergedFile.length()
-            FileInputStream(mergedFile).use { input ->
-                val uri = galleryCopy.publishFrom(
-                    input = input,
-                    mimeType = MediaMimePolicy.MUXED_MIME,
-                    expectedBytes = savedBytes,
-                )
-                return DownloadUiState.Completed(uri, savedBytes)
-            }
+            return publishTemporary(mergedFile, MediaMimePolicy.MUXED_MIME)
         } finally {
             // Los tres temporales se borran siempre, también si el mux falla.
             runCatching { jobDir.deleteRecursively() }
+        }
+    }
+
+    private suspend fun executeVideoFrame(request: DownloadRequest.VideoFrame): DownloadUiState.Completed {
+        val jobDir = File(tempRoot, "frame-${UUID.randomUUID()}")
+        if (!jobDir.mkdirs()) throw DomainException(AppError.GalleryWriteFailed)
+        val videoFile = File(jobDir, "video")
+        val pngFile = File(jobDir, "frame.png")
+        try {
+            val transferred = FileOutputStream(videoFile).use { output ->
+                downloader.downloadTo(
+                    url = request.videoUrl,
+                    validateMime = { mime ->
+                        if (MediaMimePolicy.isCompatibleFrameSource(mime, request.fromSeparateTracks)) null
+                        else AppError.InvalidMediaFormat
+                    },
+                    openSink = { _, _ -> output },
+                    onProgress = ::emitProgress,
+                )
+            }
+            updateRunning(DownloadUiState.Running(transferred, transferred, DownloadPreparation.Frame))
+            frameExtractor.extract(videoFile, pngFile)
+            currentCoroutineContext().ensureActive()
+            return publishTemporary(pngFile, MediaMimePolicy.PNG_MIME)
+        } finally {
+            runCatching { jobDir.deleteRecursively() }
+        }
+    }
+
+    private suspend fun publishTemporary(file: File, mimeType: String): DownloadUiState.Completed {
+        val savedBytes = file.length()
+        FileInputStream(file).use { input ->
+            val uri = galleryCopy.publishFrom(input, mimeType, savedBytes)
+            return DownloadUiState.Completed(uri, savedBytes)
         }
     }
 
@@ -312,9 +342,7 @@ class DownloadManager(
         synchronized(progressLock) {
             if (bytesCopied < lastEmittedBytes.get()) return
             lastEmittedBytes.set(bytesCopied)
-            val running = DownloadUiState.Running(bytesCopied = bytesCopied, totalBytes = totalBytes)
-            _state.value = running
-            trackedState?.value = running
+            updateRunning(DownloadUiState.Running(bytesCopied, totalBytes))
             val now = System.currentTimeMillis()
             val finished = totalBytes != null && bytesCopied >= totalBytes
             if (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS || bytesCopied == 0L || finished) {
@@ -322,6 +350,11 @@ class DownloadManager(
                 _progress.tryEmit(bytesCopied to totalBytes)
             }
         }
+    }
+
+    private fun updateRunning(running: DownloadUiState.Running) {
+        _state.value = running
+        trackedState?.value = running
     }
 
     private fun elapsedMs(startedAtNanos: Long): Long = (System.nanoTime() - startedAtNanos) / 1_000_000L

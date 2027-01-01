@@ -45,18 +45,16 @@ open the new APK the same way; Android requires it to be signed with the same ke
 Open the content you want to save, tap **Share**, and choose how to open it:
 
 - **InstaRush** opens the shared link in the built-in browser. When the photo or video you want is on
-  screen, tap **Detectar archivo** (Detect file), then **Guardar** (Save).
+  screen, tap **Detectar archivo** (Detect file).
 - **InstaRush Quick** opens the quick download window, whose header shows the same name. Pick the photo or
-  video and tap **Descargar** (Download). For a carousel, swipe or tap a thumbnail, then tap
-  **Descargar selección** (Download selection).
+  video. For a carousel, swipe or tap a thumbnail to select an item.
 
 If Android groups both destinations under the main InstaRush icon, tap the group and choose
 **InstaRush Quick** by name. Quick has a green icon when the share sheet shows it separately.
 
 In **InstaRush Quick**, from a shared profile, open **Historias** (Stories), **Destacadas** (Highlights), or
-**Publicaciones** (Posts). In **Destacadas**, open a collection, pick a photo or video, and tap
-**Descargar selección**. Tap **foto de perfil** (Profile photo) next to **@username** to save the
-profile photo from any tab.
+**Publicaciones** (Posts). In **Destacadas**, open a collection and pick a photo or video.
+Tap **foto de perfil** (Profile photo) next to **@username** to save the profile photo from any tab.
 
 ### From inside InstaRush
 
@@ -64,7 +62,13 @@ profile photo from any tab.
    on the keyboard.
 2. Leave the photo or video you want on screen. If you're in a carousel or a highlight, go to the
    exact item first.
-3. Tap **Detectar archivo** (Detect file), then **Guardar** (Save).
+3. Tap **Detectar archivo** (Detect file).
+
+In either flow, choose **Guardar** or **Descargar** to save a photo. For a video, choose
+**Guardar vídeo** (Save video) or **Guardar fotograma (PNG)** (Save frame). The PNG contains
+frame 5 (the sixth frame, or the last if the clip is shorter) at the resolution and orientation
+of Instagram's video. PNG encoding adds no lossy compression. If the audio is a separate file,
+saving a frame downloads only the video track.
 
 The confirmation dialog and **InstaRush Quick** show the selected file's dimensions and size when
 available. The download bar shows how much has downloaded, the total and the percentage. If the

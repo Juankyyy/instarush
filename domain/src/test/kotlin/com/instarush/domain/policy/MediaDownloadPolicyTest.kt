@@ -82,6 +82,19 @@ class MediaDownloadPolicyTest {
     }
 
     @Test
+    fun `frame requests use the same url and mime policy as their video source`() {
+        assertNull(DownloadRequestPolicy.validate(DownloadRequest.VideoFrame(cdnVideo, fromSeparateTracks = false)))
+        assertEquals(
+            AppError.MediaUnavailable,
+            DownloadRequestPolicy.validate(DownloadRequest.VideoFrame("https://example.com/v.mp4", false)),
+        )
+        assertTrue(MediaMimePolicy.isCompatibleFrameSource("video/webm", fromSeparateTracks = false))
+        assertTrue(MediaMimePolicy.isCompatibleFrameSource("application/octet-stream", fromSeparateTracks = true))
+        assertFalse(MediaMimePolicy.isCompatibleFrameSource("application/octet-stream", fromSeparateTracks = false))
+        assertFalse(MediaMimePolicy.isCompatibleFrameSource("image/png", fromSeparateTracks = true))
+    }
+
+    @Test
     fun `tracks require distinct cdn urls for video and audio`() {
         assertNull(DownloadRequestPolicy.validate(DownloadRequest.Tracks(cdnVideo, cdnAudio)))
         // Misma URL para ambas pistas: rechazada.

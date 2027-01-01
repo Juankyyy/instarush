@@ -41,6 +41,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -175,7 +176,11 @@ internal fun QuickShareScreen(
                             }
                             state.selectedMedia != null -> {
                                 val asset = state.selectedMedia!!
-                                SavePanel(state, asset, mediaSize, viewModel::downloadSelected)
+                                SavePanel(
+                                    state, asset, mediaSize,
+                                    onSave = { viewModel.downloadSelected() },
+                                    onSaveFrame = { viewModel.downloadSelected(asFrame = true) },
+                                )
                                 val incompleteStories = profile != null && state.tab == ProfileTab.Stories &&
                                     state.stories?.incomplete == true
                                 if (asset.candidate == null || state.media?.incomplete == true || incompleteStories) {
@@ -535,28 +540,54 @@ private fun VideoTag(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SavePanel(state: QuickShareState, asset: SharedMedia, mediaSize: MediaSizePort, onSave: () -> Unit) {
+private fun SavePanel(
+    state: QuickShareState,
+    asset: SharedMedia,
+    mediaSize: MediaSizePort,
+    onSave: () -> Unit,
+    onSaveFrame: () -> Unit,
+) {
     val download = state.download
+    val frame = state.frameDownload
+    val video = asset.candidate?.kind == MediaKind.Video
+    val busy = state.busy || download is DownloadUiState.Running || frame is DownloadUiState.Running
     val label = when {
+        download is DownloadUiState.Completed && video -> R.string.video_saved
         download is DownloadUiState.Completed -> R.string.share_saved
         download is DownloadUiState.Running -> R.string.saving
+        video -> R.string.save_video
         state.profile != null && !state.showingDetail && state.tab == ProfileTab.Stories -> R.string.share_download_story
         state.media?.kind == SharedContentKind.Carousel || state.media?.kind == SharedContentKind.HighlightCollection ->
             R.string.share_download_selection
         else -> R.string.share_download
     }
-    if (download == DownloadUiState.Idle || download is DownloadUiState.Failed) {
+    if (frame !is DownloadUiState.Running && (download == DownloadUiState.Idle || download is DownloadUiState.Failed)) {
         asset.candidate?.let { MediaDownloadDetails(it, mediaSize) }
     }
     Button(
         onClick = onSave,
-        enabled = asset.candidate != null && !state.busy && download !is DownloadUiState.Running &&
-            download !is DownloadUiState.Completed,
+        enabled = asset.candidate != null && !busy && download !is DownloadUiState.Completed,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
         Text(stringResource(label))
     }
-    DownloadFeedback(download, state.busy)
+    if (download != DownloadUiState.Idle) DownloadFeedback(download)
+    if (video) {
+        val frameLabel = when (frame) {
+            is DownloadUiState.Completed -> R.string.frame_saved
+            is DownloadUiState.Running -> R.string.saving_frame
+            else -> R.string.save_video_frame
+        }
+        OutlinedButton(
+            onClick = onSaveFrame,
+            enabled = !busy && frame !is DownloadUiState.Completed,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(frameLabel))
+        }
+        if (frame != DownloadUiState.Idle) DownloadFeedback(frame)
+    }
+    if (download == DownloadUiState.Idle && frame == DownloadUiState.Idle) DownloadFeedback(download, busy)
 }
 
 @Composable

@@ -54,6 +54,8 @@ sealed interface AppError {
     /** El muxer no puede unir las pistas sin recodificar. */
     data object TrackMuxUnsupported : AppError
 
+    data object FrameExtractionFailed : AppError
+
     /** MediaStore no pudo publicar el archivo. */
     data object GalleryWriteFailed : AppError
 

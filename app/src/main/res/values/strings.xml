@@ -27,7 +27,7 @@
     <string name="stream_only">Se detectó el vídeo, pero no se encontró un archivo que corresponda a lo que estás viendo.</string>
     <string name="unsupported_stream">La fuente de este vídeo usa un formato de reproducción que InstaRush aún no puede guardar.</string>
     <string name="saving_story_tracks">Guardando el vídeo y el audio en un MP4…</string>
-    <string name="video_tracks_info">Se descargarán las pistas de vídeo y audio por separado y se unirán en un MP4 sin recodificar.</string>
+    <string name="video_tracks_info">Para guardar el vídeo se unen las pistas de imagen y sonido en un MP4 sin recodificar. El PNG solo usa la pista de vídeo.</string>
     <string name="page_changed">El contenido cambió durante la detección. Abre el archivo que quieras guardar e inténtalo de nuevo.</string>
     <string name="detecting">Buscando el archivo visible…</string>
     <string name="loading">Cargando Instagram…</string>
@@ -35,7 +35,7 @@
     <string name="page_error">Instagram no pudo cargar esta página. Comprueba la conexión o vuelve a abrir el enlace.</string>
     <string name="outside_instagram">Esta vista solo abre Instagram. Para entrar aquí, usa el usuario y la contraseña de Instagram.</string>
     <string name="confirm_image">¿Guardar esta foto?</string>
-    <string name="confirm_video">¿Guardar este vídeo?</string>
+    <string name="confirm_video">¿Qué quieres guardar?</string>
     <string name="confirm_body">Se guardará el archivo que estaba visible al tocar Detectar. Aparecerá en el álbum InstaRush.</string>
     <string name="media_dimensions">%1$d × %2$d px</string>
     <string name="media_dimensions_unknown">Dimensiones desconocidas</string>
@@ -43,7 +43,13 @@
     <string name="media_weight_loading">Consultando peso…</string>
     <string name="media_weight_unknown">Peso desconocido</string>
     <string name="media_download_details">%1$s · %2$s</string>
+    <string name="media_video_download_details">Vídeo completo · %1$s · %2$s</string>
     <string name="save">Guardar</string>
+    <string name="save_video">Guardar vídeo</string>
+    <string name="save_video_frame">Guardar fotograma (PNG)</string>
+    <string name="saving_frame">Guardando fotograma…</string>
+    <string name="frame_saved">Fotograma guardado</string>
+    <string name="video_saved">Vídeo guardado</string>
     <string name="cancel">Cancelar</string>
     <string name="saving">Guardando en la galería…</string>
     <string name="cancel_download">Cancelar descarga</string>
@@ -56,6 +62,7 @@
     <string name="no_viewer">El archivo está en DCIM/InstaRush. No hay una app disponible para abrirlo desde aquí.</string>
     <string name="file_unavailable">Instagram ya no sirve este archivo. Vuelve a abrir el contenido y detecta el archivo otra vez.</string>
     <string name="file_format">El servidor no devolvió una foto o un vídeo en un formato compatible.</string>
+    <string name="frame_extraction_failed">No se pudo extraer el fotograma de este vídeo. Puedes intentar guardar el vídeo completo.</string>
     <string name="save_failed">No se pudo guardar el archivo. Comprueba la conexión y el espacio disponible.</string>
     <string name="sign_in">Iniciar sesión</string>
     <string name="sign_in_summary">Abrir Instagram para iniciar sesión</string>
@@ -70,6 +77,7 @@
     <string name="download_progress_of">%1$s de %2$s · %3$d %%</string>
     <string name="download_progress_tracks">%1$s de %2$s en pistas</string>
     <string name="preparing_video">Preparando vídeo…</string>
+    <string name="preparing_frame">Extrayendo fotograma…</string>
     <string name="saved_with_size">Guardado en DCIM/InstaRush · %1$s</string>
     <string name="clearing_session">Borrando la sesión local…</string>
     <string name="preview_description">Vista previa del archivo</string>

@@ -89,6 +89,17 @@ class MediaModelTest {
     }
 
     @Test
+    fun `only videos can request a frame and separate audio is omitted`() {
+        val image = MediaCandidate(MediaKind.Image, "https://cdninstagram.com/photo.jpg")
+        val video = MediaCandidate(MediaKind.Video, "https://cdninstagram.com/video.mp4")
+        val story = video.copy(audioUrl = "https://cdninstagram.com/audio.m4a")
+
+        assertEquals(null, image.toFrameRequest())
+        assertEquals(DownloadRequest.VideoFrame(video.url, fromSeparateTracks = false), video.toFrameRequest())
+        assertEquals(DownloadRequest.VideoFrame(video.url, fromSeparateTracks = true), story.toFrameRequest())
+    }
+
+    @Test
     fun `browser snapshot progress range`() {
         assertEquals(0.5f, BrowserSnapshot(progress = 50).loadProgress)
         assertThrowsIllegal { BrowserSnapshot(progress = 140) }

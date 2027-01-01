@@ -861,7 +861,7 @@ class BrowserViewModelTest {
     }
 
     @Test
-    fun `confirming story tracks starts Tracks request`() = runTest(testDispatcher) {
+    fun `confirming a story selects the full video or just the frame`() = runTest(testDispatcher) {
         val h = Harness()
         advanceUntilIdle()
         h.browser.emit(
@@ -885,5 +885,15 @@ class BrowserViewModelTest {
         advanceUntilIdle()
         assertTrue(h.download.started is DownloadRequest.Tracks)
         assertTrue(h.viewModel.uiState.value.pendingTracks)
+
+        h.viewModel.onDetectPressed()
+        advanceUntilIdle()
+        h.viewModel.onConfirmSave(asFrame = true)
+        advanceUntilIdle()
+        assertEquals(
+            DownloadRequest.VideoFrame("https://scontent-b.cdninstagram.com/v.mp4", fromSeparateTracks = true),
+            h.download.started,
+        )
+        assertFalse(h.viewModel.uiState.value.pendingTracks)
     }
 }

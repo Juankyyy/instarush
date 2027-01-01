@@ -7,6 +7,7 @@ import com.instarush.platform.browser.BrowserController
 import com.instarush.platform.browser.SessionEraserImpl
 import com.instarush.platform.bridge.DetectorBridge
 import com.instarush.platform.bridge.SharedPageResolver
+import com.instarush.platform.download.AndroidVideoFrameExtractor
 import com.instarush.platform.download.DownloadManager
 import com.instarush.platform.download.MediaStoreGalleryWriter
 import com.instarush.platform.download.OkHttpMediaDownloader
@@ -54,6 +55,7 @@ class PlatformPorts(
         gallery = gallery,
         galleryCopy = gallery,
         muxer = muxer,
+        frameExtractor = AndroidVideoFrameExtractor(),
         tempRoot = File(appContext.cacheDir, "instarush-downloads"),
         logger = logger,
         appScope = appScope,

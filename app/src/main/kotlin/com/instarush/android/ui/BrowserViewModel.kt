@@ -408,9 +408,9 @@ class BrowserViewModel(
         }
     }
 
-    fun onConfirmSave() {
+    fun onConfirmSave(asFrame: Boolean = false) {
         val candidate = _uiState.value.candidate ?: return
-        val request = candidate.toDownloadRequest()
+        val request = if (asFrame) candidate.toFrameRequest() ?: return else candidate.toDownloadRequest()
         _uiState.update {
             it.copy(
                 candidate = null,

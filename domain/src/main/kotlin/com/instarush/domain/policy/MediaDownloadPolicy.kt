@@ -98,9 +98,11 @@ object MediaUrlPolicy {
 /** MIME y extensión: la respuesta debe corresponder al tipo esperado. */
 object MediaMimePolicy {
 
+    const val PNG_MIME: String = "image/png"
+
     private val IMAGE_EXTENSIONS = mapOf(
         "image/jpeg" to ".jpg",
-        "image/png" to ".png",
+        PNG_MIME to ".png",
         "image/gif" to ".gif",
         "image/webp" to ".webp",
         "image/avif" to ".avif",
@@ -141,6 +143,10 @@ object MediaMimePolicy {
             normalized == "application/octet-stream"
     }
 
+    fun isCompatibleFrameSource(mimeType: String, fromSeparateTracks: Boolean): Boolean =
+        if (fromSeparateTracks) isCompatibleTrack(mimeType, VIDEO_TRACK_MIME)
+        else isCompatibleSingle(mimeType, MediaKind.Video)
+
     /** MIME con el que se publica el resultado muxado. */
     const val MUXED_MIME: String = "video/mp4"
     const val VIDEO_TRACK_MIME: String = "video/mp4"
@@ -156,6 +162,9 @@ object DownloadRequestPolicy {
     fun validate(request: DownloadRequest): AppError? = when (request) {
         is DownloadRequest.Single ->
             if (MediaUrlPolicy.isProgressiveMediaUrl(request.url)) null else AppError.MediaUnavailable
+
+        is DownloadRequest.VideoFrame ->
+            if (MediaUrlPolicy.isProgressiveMediaUrl(request.videoUrl)) null else AppError.MediaUnavailable
 
         is DownloadRequest.Tracks -> when {
             !MediaUrlPolicy.isProgressiveMediaUrl(request.videoUrl) -> AppError.MediaUnavailable

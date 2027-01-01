@@ -30,6 +30,7 @@ enum class UiMessage {
     FileTooLarge,
     FileUnavailable,
     FileFormat,
+    FrameExtractionFailed,
     SaveFailed,
     SignedOut,
     SignedOutLegacy,
@@ -55,6 +56,7 @@ fun AppError.toUiMessage(): UiMessage = when (this) {
     AppError.DownloadCancelled -> UiMessage.DownloadCancelled
     AppError.DownloadTimeout -> UiMessage.DownloadTimeout
     AppError.TrackMuxUnsupported -> UiMessage.UnsupportedStream
+    AppError.FrameExtractionFailed -> UiMessage.FrameExtractionFailed
     AppError.GalleryWriteFailed -> UiMessage.SaveFailed
     AppError.NoViewerAvailable -> UiMessage.NoViewer
     is AppError.Unknown -> UiMessage.SaveFailed
@@ -86,6 +88,7 @@ fun UiMessage.toStringRes(): Int = when (this) {
     UiMessage.FileTooLarge -> R.string.file_too_large
     UiMessage.FileUnavailable -> R.string.file_unavailable
     UiMessage.FileFormat -> R.string.file_format
+    UiMessage.FrameExtractionFailed -> R.string.frame_extraction_failed
     UiMessage.SaveFailed -> R.string.save_failed
     UiMessage.SignedOut -> R.string.signed_out
     UiMessage.SignedOutLegacy -> R.string.signed_out_legacy

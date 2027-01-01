@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -160,7 +161,8 @@ fun BrowserScreen(
             candidate = candidate,
             mediaSize = mediaSize,
             previewPng = state.candidatePreviewPng,
-            onConfirm = viewModel::onConfirmSave,
+            onConfirm = { viewModel.onConfirmSave() },
+            onSaveFrame = { viewModel.onConfirmSave(asFrame = true) },
             onCancel = viewModel::onCancelConfirmation,
         )
     }
@@ -442,7 +444,7 @@ private fun BrowserActions(
         val running = state.download as? DownloadUiState.Running
         val savedBytes = (state.download as? DownloadUiState.Completed)?.savedBytes
         if (running != null && !state.clearing) {
-            if (!running.preparingVideo) StatusMessage(message)
+            if (running.preparation == null || message == UiMessage.CancellingDownload) StatusMessage(message)
             DownloadProgressLine(running, Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         } else {
             StatusMessage(message, savedBytes)
@@ -508,8 +510,10 @@ private fun ConfirmSaveDialog(
     mediaSize: MediaSizePort?,
     previewPng: ByteArray?,
     onConfirm: () -> Unit,
+    onSaveFrame: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val video = candidate.kind == MediaKind.Video
     val previewBitmap = remember(previewPng) {
         previewPng?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
     }
@@ -518,7 +522,7 @@ private fun ConfirmSaveDialog(
         title = {
             Text(
                 stringResource(
-                    if (candidate.kind == MediaKind.Video) R.string.confirm_video else R.string.confirm_image,
+                    if (video) R.string.confirm_video else R.string.confirm_image,
                 ),
             )
         },
@@ -544,10 +548,20 @@ private fun ConfirmSaveDialog(
                     )
                 }
                 Text(stringResource(R.string.confirm_body))
+                if (video) {
+                    OutlinedButton(
+                        onClick = onSaveFrame,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.save_video_frame))
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text(stringResource(R.string.save)) }
+            Button(onClick = onConfirm) {
+                Text(stringResource(if (video) R.string.save_video else R.string.save))
+            }
         },
         dismissButton = {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }

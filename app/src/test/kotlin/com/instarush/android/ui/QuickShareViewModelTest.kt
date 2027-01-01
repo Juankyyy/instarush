@@ -59,6 +59,40 @@ class QuickShareViewModelTest {
     }
 
     @Test
+    fun `a video and its frame can be saved separately while photos cannot save frames`() = runTest {
+        val vm = model()
+        val candidate = MediaCandidate(MediaKind.Video, "https://cdninstagram.com/reel.mp4")
+        val items = listOf(SharedMedia("1", MediaKind.Video, candidate, null), asset("2"))
+        vm.attach(Page(SharedContent.Media(SharedContentKind.Carousel, items, 0, false)))
+        vm.openShare("https://instagram.com/p/Carousel/")
+        advanceUntilIdle()
+
+        vm.downloadSelected(asFrame = true)
+        vm.downloadSelected()
+        assertEquals(listOf(DownloadRequest.VideoFrame(candidate.url, fromSeparateTracks = false)), requests)
+        val frame = DownloadUiState.Completed("content://test/frame")
+        tracked.value = frame
+        runCurrent()
+        assertEquals(frame, vm.state.value.frameDownload)
+        assertEquals(DownloadUiState.Idle, vm.state.value.download)
+
+        vm.select(1)
+        assertEquals(DownloadUiState.Idle, vm.state.value.frameDownload)
+        vm.downloadSelected(asFrame = true)
+        assertEquals(1, requests.size)
+
+        vm.select(0)
+        tracked.value = DownloadUiState.Running(0)
+        vm.downloadSelected()
+        assertEquals(candidate.toDownloadRequest(), requests[1])
+        val video = DownloadUiState.Completed("content://test/video")
+        tracked.value = video
+        runCurrent()
+        assertEquals(video, vm.state.value.download)
+        assertEquals(frame, vm.state.value.frameDownload)
+    }
+
+    @Test
     fun `keeps a resolved story across recreation if Instagram has advanced`() = runTest {
         val vm = model()
         val requested = asset("101")

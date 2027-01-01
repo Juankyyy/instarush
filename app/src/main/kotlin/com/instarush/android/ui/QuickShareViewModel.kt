@@ -41,6 +41,7 @@ internal data class QuickShareState(
     val authenticating: Boolean = false,
     val busy: Boolean = false,
     val download: DownloadUiState = DownloadUiState.Idle,
+    val frameDownload: DownloadUiState = DownloadUiState.Idle,
     val avatarDownload: DownloadUiState = DownloadUiState.Idle,
 ) {
     val canDownloadAvatar: Boolean
@@ -61,6 +62,7 @@ internal class QuickShareViewModel(
     private val startDownload: (DownloadRequest) -> StateFlow<DownloadUiState>?,
 ) : ViewModel() {
     private enum class Destination { Root, Post, Stories, Highlight }
+    private data class SelectedDownload(val key: String, val state: DownloadUiState)
 
     private var root: String? = savedState[ROOT]
     private var target: String? = root
@@ -70,8 +72,8 @@ internal class QuickShareViewModel(
     private var pageJob: Job? = null
     private var downloadJob: Job? = null
     private var downloadGeneration = 0
-    private var selectedFile: String? = null
-    private var lastDownload: DownloadUiState = DownloadUiState.Idle
+    private var lastDownload: SelectedDownload? = null
+    private var lastFrameDownload: SelectedDownload? = null
     private val _state = MutableStateFlow(QuickShareState(busy = globalDownload.value is DownloadUiState.Running))
     val state = _state.asStateFlow()
     val browserLink: String? get() = target ?: root
@@ -104,8 +106,8 @@ internal class QuickShareViewModel(
         pageJob?.cancel()
         downloadGeneration++
         downloadJob?.cancel()
-        selectedFile = null
-        lastDownload = DownloadUiState.Idle
+        lastDownload = null
+        lastFrameDownload = null
         root = InstagramUrlPolicy.extractCanonical(text)
         savedState[ROOT] = root
         target = root
@@ -254,16 +256,17 @@ internal class QuickShareViewModel(
         }
     }
 
-    fun downloadSelected() {
+    fun downloadSelected(asFrame: Boolean = false) {
         val current = _state.value
-        val asset = current.selectedMedia ?: return
+        val candidate = current.selectedMedia?.candidate ?: return
         val key = fileKey() ?: return
-        if (current.loading || current.authenticating ||
-            current.download is DownloadUiState.Completed || current.download is DownloadUiState.Running
-        ) return
-        trackDownload(asset) { update ->
-            selectedFile = key
-            lastDownload = update
+        if (current.loading || current.authenticating) return
+        val shown = if (asFrame) current.frameDownload else current.download
+        if (shown is DownloadUiState.Completed || shown is DownloadUiState.Running) return
+        val request = if (asFrame) candidate.toFrameRequest() ?: return else candidate.toDownloadRequest()
+        trackDownload(request) { update ->
+            val tracked = SelectedDownload(key, update)
+            if (asFrame) lastFrameDownload = tracked else lastDownload = tracked
             showSelectedDownload()
         }
     }
@@ -271,17 +274,17 @@ internal class QuickShareViewModel(
     fun downloadAvatar() {
         val current = _state.value
         if (!current.canDownloadAvatar) return
-        val avatar = current.profile?.avatar ?: return
-        trackDownload(avatar) { update -> _state.update { it.copy(avatarDownload = update) } }
+        val avatar = current.profile?.avatar?.candidate ?: return
+        trackDownload(avatar.toDownloadRequest()) { update -> _state.update { it.copy(avatarDownload = update) } }
     }
 
-    private fun trackDownload(asset: SharedMedia, onUpdate: (DownloadUiState) -> Unit) {
-        val candidate = asset.candidate ?: return
+    private fun trackDownload(request: DownloadRequest, onUpdate: (DownloadUiState) -> Unit) {
         // Let the previous handle deliver its result before replacing its observer.
-        if (globalDownload.value is DownloadUiState.Running || lastDownload is DownloadUiState.Running ||
+        if (globalDownload.value is DownloadUiState.Running || lastDownload?.state is DownloadUiState.Running ||
+            lastFrameDownload?.state is DownloadUiState.Running ||
             _state.value.avatarDownload is DownloadUiState.Running
         ) return
-        val tracked = startDownload(candidate.toDownloadRequest()) ?: return
+        val tracked = startDownload(request) ?: return
         downloadJob?.cancel()
         val downloadId = ++downloadGeneration
         onUpdate(tracked.value)
@@ -451,8 +454,14 @@ internal class QuickShareViewModel(
     }
 
     private fun showSelectedDownload() {
-        val shown = if (fileKey() == selectedFile) lastDownload else DownloadUiState.Idle
-        _state.update { it.copy(download = shown) }
+        val key = fileKey()
+        _state.update {
+            it.copy(
+                download = lastDownload?.takeIf { download -> download.key == key }?.state ?: DownloadUiState.Idle,
+                frameDownload = lastFrameDownload?.takeIf { download -> download.key == key }?.state
+                    ?: DownloadUiState.Idle,
+            )
+        }
     }
 
     private companion object {

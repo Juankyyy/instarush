@@ -51,6 +51,9 @@ class OkHttpMediaDownloader(
                 is DownloadRequest.Single -> probeBytes(request.url) {
                     MediaMimePolicy.isCompatibleSingle(it, request.kind)
                 }
+                is DownloadRequest.VideoFrame -> probeBytes(request.videoUrl) {
+                    MediaMimePolicy.isCompatibleFrameSource(it, request.fromSeparateTracks)
+                }
                 is DownloadRequest.Tracks -> coroutineScope {
                     val video = async {
                         probeBytes(request.videoUrl) {

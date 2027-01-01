@@ -122,6 +122,11 @@ interface TrackMuxerPort {
     suspend fun mux(videoFile: File, audioFile: File, outputFile: File)
 }
 
+fun interface VideoFrameExtractorPort {
+    /** Writes a full-resolution PNG from the downloaded video, including its display orientation. */
+    suspend fun extract(videoFile: File, outputFile: File)
+}
+
 /**
  * Descarga de un único archivo con la política de redirectores:
  * followRedirects=false, máximo [com.instarush.domain.policy.DownloadLimits.MAX_REDIRECTS],
@@ -158,7 +163,7 @@ sealed interface DownloadUiState {
     data class Running(
         val bytesCopied: Long,
         val totalBytes: Long? = null,
-        val preparingVideo: Boolean = false,
+        val preparation: DownloadPreparation? = null,
     ) : DownloadUiState
 
     /** URI opaca del archivo publicado en galería. */
@@ -166,6 +171,8 @@ sealed interface DownloadUiState {
 
     data class Failed(val error: AppError) : DownloadUiState
 }
+
+enum class DownloadPreparation { Video, Frame }
 
 /**
  * Puerto único de descarga para la capa de aplicación. Vive en plataforma

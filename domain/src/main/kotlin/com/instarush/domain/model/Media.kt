@@ -70,6 +70,9 @@ data class MediaCandidate(
         } else {
             DownloadRequest.Single(url = url, kind = kind)
         }
+
+    fun toFrameRequest(): DownloadRequest.VideoFrame? =
+        if (kind == MediaKind.Video) DownloadRequest.VideoFrame(url, hasSeparateAudio) else null
 }
 
 /** Resultado sellado de la detección bajo demanda. */
@@ -104,6 +107,14 @@ sealed interface DownloadRequest {
     data class Tracks(
         val videoUrl: String,
         val audioUrl: String,
+    ) : DownloadRequest {
+        override val kind: MediaKind = MediaKind.Video
+    }
+
+    /** Extract a PNG from the video source, without downloading a separate audio track. */
+    data class VideoFrame(
+        val videoUrl: String,
+        val fromSeparateTracks: Boolean,
     ) : DownloadRequest {
         override val kind: MediaKind = MediaKind.Video
     }
