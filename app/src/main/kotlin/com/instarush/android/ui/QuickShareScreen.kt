@@ -395,14 +395,14 @@ private fun MediaPanel(
             Modifier.align(Alignment.TopEnd).padding(8.dp))
         if (!carousel.running && pager.currentPage > 0) {
             Box(Modifier.align(Alignment.CenterStart).padding(4.dp)) {
-                ShareIconButton("‹", R.string.share_previous_slide) {
+                CarouselArrowButton(previous = true) {
                     scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
                 }
             }
         }
         if (!carousel.running && pager.currentPage < media.items.lastIndex) {
             Box(Modifier.align(Alignment.CenterEnd).padding(4.dp)) {
-                ShareIconButton("›", R.string.share_next_slide) {
+                CarouselArrowButton(previous = false) {
                     scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                 }
             }

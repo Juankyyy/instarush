@@ -1,5 +1,6 @@
 package com.instarush.android.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,8 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,15 +24,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.instarush.android.R
 import com.instarush.domain.error.AppError
@@ -36,6 +47,32 @@ import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.SharedMedia
 import com.instarush.domain.port.DownloadUiState
 import com.instarush.platform.preview.SharedPreviewLoader
+
+private val CarouselOverlay = Color(0xF2101510)
+private val CarouselSavedBadge = Color(0xFFB9F47B)
+private val CarouselSavedIcon = Color(0xFF172015)
+
+@Composable
+internal fun CarouselArrowButton(previous: Boolean, onClick: () -> Unit) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = CarouselOverlay,
+            contentColor = Color.White,
+        ),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_carousel_chevron),
+            contentDescription = stringResource(
+                if (previous) R.string.share_previous_slide else R.string.share_next_slide,
+            ),
+            modifier = Modifier.size(24.dp).scale(scaleX = if (previous != rtl) -1f else 1f, scaleY = 1f),
+        )
+    }
+}
 
 @Composable
 internal fun CarouselModeAction(
@@ -69,17 +106,22 @@ internal fun CarouselThumbnail(
     val shape = RoundedCornerShape(10.dp)
     val checked = carousel.enabled && asset.id in carousel.selectedIds
     val result = carousel.results[asset.id]
+    val saved = result is DownloadUiState.Completed
+    val video = asset.kind == MediaKind.Video
     val (mark, status) = when {
         asset.id == carousel.activeId -> "↓" to R.string.carousel_item_active
-        result is DownloadUiState.Completed -> "✓" to R.string.share_saved
+        saved -> "" to R.string.share_saved
         carousel.attemptIds.isNotEmpty() && asset.id in carousel.pendingIds -> "…" to R.string.carousel_item_pending
         carousel.attemptIds.isNotEmpty() && result is DownloadUiState.Failed -> "!" to R.string.carousel_item_failed
         carousel.enabled && asset.candidate == null -> "–" to R.string.carousel_item_unavailable
-        checked -> "✓" to R.string.carousel_item_selected
+        checked -> "" to R.string.carousel_item_selected
         carousel.enabled -> "○" to R.string.carousel_item_not_selected
         else -> "" to null
     }
-    val description = stringResource(R.string.share_slide, index + 1)
+    val description = stringResource(
+        if (video) R.string.carousel_video_slide else R.string.share_slide,
+        index + 1,
+    )
     val statusDescription = status?.let { stringResource(it) }
     Box(
         Modifier.size(width = 57.dp, height = 48.dp)
@@ -103,8 +145,38 @@ internal fun CarouselThumbnail(
             },
     ) {
         Preview(asset.previewUrl, previews, null, Modifier.fillMaxSize().padding(2.dp).clip(shape))
-        if (asset.kind == MediaKind.Video) Chip("▶", Modifier.align(Alignment.TopStart).padding(3.dp))
-        if (status != null) Chip(mark, Modifier.align(Alignment.BottomEnd).padding(3.dp))
+        if (video) {
+            CarouselBadge(Modifier.align(Alignment.TopStart)) {
+                Icon(painterResource(R.drawable.ic_carousel_play), null, Modifier.size(14.dp), tint = Color.White)
+            }
+        }
+        if (status != null) {
+            CarouselBadge(Modifier.align(Alignment.BottomEnd), saved = saved) {
+                if (saved || status == R.string.carousel_item_selected) {
+                    Icon(
+                        painterResource(R.drawable.ic_carousel_check),
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = if (saved) CarouselSavedIcon else Color.White,
+                    )
+                } else {
+                    Text(mark, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarouselBadge(modifier: Modifier, saved: Boolean = false, content: @Composable () -> Unit) {
+    Box(
+        modifier.padding(3.dp)
+            .size(22.dp)
+            .background(if (saved) CarouselSavedBadge else CarouselOverlay, CircleShape)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }
 

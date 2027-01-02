@@ -56,7 +56,8 @@ Open the content you want to save, tap **Share**, and choose how to open it:
   video. For a carousel, swipe or tap a thumbnail to select an item.
 
 In a Quick carousel, tap **Seleccionar varios** or press and hold a thumbnail to mark more than one
-photo or video. Swipe to preview without changing your selection, or choose **Seleccionar todo**
+photo or video. A play icon marks videos, and a green check marks items already saved. Swipe to
+preview without changing your selection, or choose **Seleccionar todo**
 (**Seleccionar disponibles** when some items can't be selected). Tap **Descargar N archivos** to save
 them in carousel order. You can stop after the current file, continue pending downloads, or retry
 failed files without downloading the ones already saved during this visit. Closing Quick leaves the
