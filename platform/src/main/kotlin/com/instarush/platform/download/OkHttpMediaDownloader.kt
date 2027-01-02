@@ -11,6 +11,7 @@ import com.instarush.domain.port.MediaDownloaderPort
 import com.instarush.domain.port.MediaSizePort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -146,12 +147,10 @@ class OkHttpMediaDownloader(
                 .get()
                 .build()
             val call = client.newCall(request)
-            // La cancelación de la corrutina cancela también la llamada HTTP.
-            val job = currentCoroutineContext()[kotlinx.coroutines.Job]
-            val cancellationHandler = job?.let { parent ->
-                CancellationHandle(parent.invokeOnCompletion { cause ->
-                    if (cause is CancellationException) call.cancel()
-                })
+            // A child with no work completes on cancellation even while its parent is blocked in OkHttp.
+            val cancellation = Job(currentCoroutineContext()[Job])
+            cancellation.invokeOnCompletion { cause ->
+                if (cause is CancellationException) call.cancel()
             }
             try {
                 val response = call.execute()
@@ -238,7 +237,7 @@ class OkHttpMediaDownloader(
                     error,
                 )
             } finally {
-                cancellationHandler?.dispose()
+                cancellation.complete()
             }
             // Solo se llega aquí tras un redirect: continuar el bucle.
             if (redirects == 0) throw DomainException(AppError.MediaUnavailable)
@@ -270,9 +269,4 @@ class OkHttpMediaDownloader(
             .callTimeout(DownloadLimits.TIME_LIMIT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
             .build()
     }
-}
-
-/** Puente de cancelación sin acoplar el cuerpo a la API de Job en IO bloqueante. */
-private class CancellationHandle(private val registration: kotlinx.coroutines.DisposableHandle) {
-    fun dispose() = registration.dispose()
 }

@@ -6,6 +6,7 @@ import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.policy.MediaMimePolicy
 import com.instarush.domain.model.MediaKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -116,6 +117,27 @@ class OkHttpMediaDownloaderTest {
         val range = server.takeRequest(1, TimeUnit.SECONDS)
         assertEquals("GET", range?.method)
         assertEquals("bytes=0-0", range?.getHeader("Range"))
+    }
+
+    @Test
+    fun `a size reported by HEAD does not change the bytes copied from GET`() = runBlocking {
+        val localClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+        }.build()
+        val downloader = OkHttpMediaDownloader(client = localClient)
+        val photoUrl = "https://scontent.cdninstagram.com/photo.jpg"
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/jpeg").setHeader("Content-Length", "3000000"))
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/jpeg").setBody(okio.Buffer().write(bytes)))
+
+        val reported = downloader.transferBytes(DownloadRequest.Single(photoUrl, MediaKind.Image))
+        val output = ByteArrayOutputStream()
+        val copied = downloader.downloadTo(photoUrl, validateMime = { null }, openSink = { _, _ -> output })
+
+        assertEquals(3_000_000L, reported)
+        assertEquals(bytes.size.toLong(), copied)
+        org.junit.Assert.assertArrayEquals(bytes, output.toByteArray())
     }
 
     @Test
@@ -272,13 +294,21 @@ class OkHttpMediaDownloaderTest {
         thread.isDaemon = true
         thread.start()
         try {
+            val partialBodyRead = CompletableDeferred<Unit>()
             val deferred = async {
-                download("http://127.0.0.1:${socket.localPort}/v.mp4", ByteArrayOutputStream())
+                downloader.downloadTo(
+                    url = "http://127.0.0.1:${socket.localPort}/v.mp4",
+                    validateMime = { null },
+                    openSink = { _, _ -> ByteArrayOutputStream() },
+                    onProgress = { bytes, _ ->
+                        if (bytes == 100L) partialBodyRead.complete(Unit)
+                    },
+                )
             }
-            delay(500)
+            withTimeout(5_000) { partialBodyRead.await() }
             deferred.cancel()
             try {
-                withTimeout(5_000) { deferred.await() }
+                withTimeout(2_000) { deferred.await() }
                 fail("debió lanzar CancellationException")
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                 fail("la cancelación no llegó antes del timeout: se ignoró el cancel()")
