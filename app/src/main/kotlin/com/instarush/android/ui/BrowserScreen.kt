@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +71,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.instarush.android.R
 import com.instarush.android.di.BrowserSessionHolder
@@ -90,6 +93,7 @@ fun BrowserScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val session by holder.sessionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshInstagramCookies() }
 
     LaunchedEffect(viewModel) {
         viewModel.effectFlow.collect { effect ->
@@ -160,7 +164,8 @@ fun BrowserScreen(
             candidate = candidate,
             mediaSize = mediaSize,
             previewPng = state.candidatePreviewPng,
-            onConfirm = viewModel::onConfirmSave,
+            onConfirm = { viewModel.onConfirmSave() },
+            onSaveFrame = { viewModel.onConfirmSave(asFrame = true) },
             onCancel = viewModel::onCancelConfirmation,
         )
     }
@@ -168,7 +173,11 @@ fun BrowserScreen(
     if (state.confirmClearOpen) {
         AlertDialog(
             onDismissRequest = viewModel::onDismissSignOut,
-            title = { Text(stringResource(R.string.sign_out)) },
+            title = {
+                val title = if (state.instagramCookies != null) R.string.sign_out_title
+                else R.string.clear_browser_data_title
+                Text(stringResource(title))
+            },
             text = { Text(stringResource(R.string.sign_out_body)) },
             confirmButton = {
                 TextButton(onClick = viewModel::onConfirmSignOut) {
@@ -442,7 +451,7 @@ private fun BrowserActions(
         val running = state.download as? DownloadUiState.Running
         val savedBytes = (state.download as? DownloadUiState.Completed)?.savedBytes
         if (running != null && !state.clearing) {
-            if (!running.preparingVideo) StatusMessage(message)
+            if (running.preparation == null || message == UiMessage.CancellingDownload) StatusMessage(message)
             DownloadProgressLine(running, Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         } else {
             StatusMessage(message, savedBytes)
@@ -508,8 +517,10 @@ private fun ConfirmSaveDialog(
     mediaSize: MediaSizePort?,
     previewPng: ByteArray?,
     onConfirm: () -> Unit,
+    onSaveFrame: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val video = candidate.kind == MediaKind.Video
     val previewBitmap = remember(previewPng) {
         previewPng?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
     }
@@ -518,7 +529,7 @@ private fun ConfirmSaveDialog(
         title = {
             Text(
                 stringResource(
-                    if (candidate.kind == MediaKind.Video) R.string.confirm_video else R.string.confirm_image,
+                    if (video) R.string.confirm_video else R.string.confirm_image,
                 ),
             )
         },
@@ -544,10 +555,20 @@ private fun ConfirmSaveDialog(
                     )
                 }
                 Text(stringResource(R.string.confirm_body))
+                if (video) {
+                    OutlinedButton(
+                        onClick = onSaveFrame,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.save_video_frame))
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text(stringResource(R.string.save)) }
+            Button(onClick = onConfirm) {
+                Text(stringResource(if (video) R.string.save_video else R.string.save))
+            }
         },
         dismissButton = {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }

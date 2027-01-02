@@ -4,6 +4,7 @@ import com.instarush.domain.error.AppError
 import com.instarush.domain.model.BrowserSnapshot
 import com.instarush.domain.model.DetectionResult
 import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.InstagramCookieSummary
 import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.VisibleRegion
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,11 @@ interface SessionEraserPort {
     suspend fun erase(): Boolean
 }
 
+fun interface InstagramSessionPort {
+    /** Summary of a local signed-in session, or null if no session cookie is present. */
+    fun cookieSummary(): InstagramCookieSummary?
+}
+
 /**
  * Captura de preview para imágenes (PixelCopy en plataforma).
  * Devuelve PNG en bytes o null si la captura no fue posible; el dueño de la
@@ -122,6 +128,11 @@ interface TrackMuxerPort {
     suspend fun mux(videoFile: File, audioFile: File, outputFile: File)
 }
 
+fun interface VideoFrameExtractorPort {
+    /** Writes a full-resolution PNG from the downloaded video, including its display orientation. */
+    suspend fun extract(videoFile: File, outputFile: File)
+}
+
 /**
  * Descarga de un único archivo con la política de redirectores:
  * followRedirects=false, máximo [com.instarush.domain.policy.DownloadLimits.MAX_REDIRECTS],
@@ -158,7 +169,7 @@ sealed interface DownloadUiState {
     data class Running(
         val bytesCopied: Long,
         val totalBytes: Long? = null,
-        val preparingVideo: Boolean = false,
+        val preparation: DownloadPreparation? = null,
     ) : DownloadUiState
 
     /** URI opaca del archivo publicado en galería. */
@@ -166,6 +177,8 @@ sealed interface DownloadUiState {
 
     data class Failed(val error: AppError) : DownloadUiState
 }
+
+enum class DownloadPreparation { Video, Frame }
 
 /**
  * Puerto único de descarga para la capa de aplicación. Vive en plataforma

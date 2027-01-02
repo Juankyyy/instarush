@@ -8,6 +8,7 @@ import com.instarush.domain.error.AppError
 import com.instarush.domain.model.BrowserPhase
 import com.instarush.domain.model.DetectionResult
 import com.instarush.domain.model.DownloadRequest
+import com.instarush.domain.model.InstagramCookieSummary
 import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.model.PageStatus
@@ -51,6 +52,7 @@ data class BrowserUiState(
     val lastSavedUri: String? = null,
     val lastLink: String? = null,
     val settingsOpen: Boolean = false,
+    val instagramCookies: InstagramCookieSummary? = null,
     val confirmClearOpen: Boolean = false,
     val clearing: Boolean = false,
     val isContentPage: Boolean = false,
@@ -177,6 +179,7 @@ class BrowserViewModel(
                     if (previous != null && _uiState.value.clearing) {
                         performErase(ports)
                     }
+                    if (_uiState.value.settingsOpen) refreshInstagramCookies()
                 }
             }
         }
@@ -408,9 +411,9 @@ class BrowserViewModel(
         }
     }
 
-    fun onConfirmSave() {
+    fun onConfirmSave(asFrame: Boolean = false) {
         val candidate = _uiState.value.candidate ?: return
-        val request = candidate.toDownloadRequest()
+        val request = if (asFrame) candidate.toFrameRequest() ?: return else candidate.toDownloadRequest()
         _uiState.update {
             it.copy(
                 candidate = null,
@@ -442,13 +445,28 @@ class BrowserViewModel(
     }
 
     fun onSettingsPressed() {
-        _uiState.update {
-            if (it.clearing || it.detecting || it.candidate != null) it else it.copy(settingsOpen = true)
+        val state = _uiState.value
+        if (state.clearing || state.detecting || state.candidate != null) return
+        val summary = readInstagramCookies()
+        _uiState.update { it.copy(settingsOpen = true, instagramCookies = summary) }
+    }
+
+    fun refreshInstagramCookies() {
+        if (!_uiState.value.settingsOpen) return
+        val summary = readInstagramCookies()
+        _uiState.update { it.copy(instagramCookies = summary) }
+    }
+
+    private fun readInstagramCookies(): InstagramCookieSummary? {
+        return try {
+            sessions.value?.instagramSession?.cookieSummary()
+        } catch (_: RuntimeException) {
+            null
         }
     }
 
     fun onDismissSettings() {
-        _uiState.update { it.copy(settingsOpen = false) }
+        _uiState.update { it.copy(settingsOpen = false, instagramCookies = null) }
     }
 
     /** Toggles desktop rendering of the current page and reloads it. */
@@ -527,6 +545,7 @@ class BrowserViewModel(
                     desktopMode = false,
                     phase = BrowserPhase.Welcome,
                     settingsOpen = false,
+                    instagramCookies = null,
                     candidate = null,
                     candidatePreviewPng = null,
                     lastLink = null,

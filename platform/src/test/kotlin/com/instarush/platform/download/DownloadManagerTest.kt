@@ -5,15 +5,18 @@ import com.instarush.domain.error.DomainException
 import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.model.MediaKind
 import com.instarush.domain.port.AppLogger
+import com.instarush.domain.port.DownloadPreparation
 import com.instarush.domain.port.DownloadUiState
 import com.instarush.domain.port.GalleryCopyPort
 import com.instarush.domain.port.GallerySession
 import com.instarush.domain.port.GalleryWriterPort
 import com.instarush.domain.port.MediaDownloaderPort
 import com.instarush.domain.port.TrackMuxerPort
+import com.instarush.domain.port.VideoFrameExtractorPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -87,6 +90,7 @@ class DownloadManagerTest {
 
     private class FakeGallery : GalleryWriterPort, GalleryCopyPort {
         val published = mutableMapOf<String, ByteArray>()
+        var publishedMime: String? = null
         var abortedSessions = 0
         var beginFailure: AppError? = null
         private var counter = 0
@@ -104,6 +108,7 @@ class DownloadManagerTest {
                     if (done) return
                     done = true
                     published[uri] = buffer.toByteArray()
+                    publishedMime = mimeType
                 }
 
                 override suspend fun abort() {
@@ -140,6 +145,9 @@ class DownloadManagerTest {
         downloader: FakeDownloader,
         gallery: FakeGallery = FakeGallery(),
         muxer: FakeMuxer = FakeMuxer(),
+        frameExtractor: VideoFrameExtractorPort = VideoFrameExtractorPort { _, _ ->
+            error("Unexpected frame extraction")
+        },
     ): Triple<DownloadManager, FakeGallery, CoroutineScope> {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val manager = DownloadManager(
@@ -147,6 +155,7 @@ class DownloadManagerTest {
             gallery = gallery,
             galleryCopy = gallery,
             muxer = muxer,
+            frameExtractor = frameExtractor,
             tempRoot = temp.newFolder(),
             logger = NoopLogger,
             appScope = scope,
@@ -213,6 +222,74 @@ class DownloadManagerTest {
             // El mux falso concatena vídeo+audio tal cual.
             assertEquals("VIDEOAUDIO", gallery.published.values.single().decodeToString())
             assertTrue("debió descargar en paralelo (tardó ${elapsed}ms)", elapsed < 750L)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `saving a frame from separate tracks downloads only video and publishes a PNG`() = runBlocking {
+        val downloader = FakeDownloader(bodies = mapOf(videoUrl to "VIDEO".toByteArray()))
+        val (manager, gallery, scope) = manager(
+            downloader,
+            muxer = FakeMuxer(failure = AppError.TrackMuxUnsupported),
+            frameExtractor = VideoFrameExtractorPort { video, png ->
+                assertEquals("VIDEO", video.readText())
+                png.writeText("frame")
+            },
+        )
+        try {
+            manager.start(DownloadRequest.VideoFrame(videoUrl, fromSeparateTracks = true))
+            val saved = awaitTerminal(manager) as DownloadUiState.Completed
+            assertEquals(1, downloader.calls)
+            assertEquals("image/png", gallery.publishedMime)
+            assertEquals("frame", gallery.published[saved.savedUri]?.decodeToString())
+            assertEquals(5L, saved.savedBytes)
+            assertTrue(managerTempLeftovers().isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `cancelling frame extraction removes its temporary files without publishing`() = runBlocking {
+        val downloader = FakeDownloader(bodies = mapOf(videoUrl to "VIDEO".toByteArray()))
+        val (manager, gallery, scope) = manager(
+            downloader,
+            frameExtractor = VideoFrameExtractorPort { _, png ->
+                png.writeText("partial")
+                awaitCancellation()
+            },
+        )
+        try {
+            manager.start(DownloadRequest.VideoFrame(videoUrl, fromSeparateTracks = false))
+            withTimeout(10_000) {
+                manager.state.first { it is DownloadUiState.Running && it.preparation == DownloadPreparation.Frame }
+            }
+            manager.cancel()
+            assertEquals(DownloadUiState.Failed(AppError.DownloadCancelled), awaitTerminal(manager))
+            assertTrue(gallery.published.isEmpty())
+            assertTrue(managerTempLeftovers().isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a failed extraction discards both temporary files and reports a frame error`() = runBlocking {
+        val downloader = FakeDownloader(bodies = mapOf(videoUrl to "VIDEO".toByteArray()))
+        val (manager, gallery, scope) = manager(
+            downloader,
+            frameExtractor = VideoFrameExtractorPort { _, png ->
+                png.writeText("partial")
+                throw DomainException(AppError.FrameExtractionFailed)
+            },
+        )
+        try {
+            manager.start(DownloadRequest.VideoFrame(videoUrl, fromSeparateTracks = false))
+            assertEquals(DownloadUiState.Failed(AppError.FrameExtractionFailed), awaitTerminal(manager))
+            assertTrue(gallery.published.isEmpty())
+            assertTrue(managerTempLeftovers().isEmpty())
         } finally {
             scope.cancel()
         }
@@ -348,12 +425,6 @@ class DownloadManagerTest {
         }
     }
 
-    private fun managerTempLeftovers(): List<File> {
-        // tempRoot de cada test es una carpeta nueva dentro de TemporaryFolder;
-        // se buscan subcarpetas story-* vacías o con ficheros en cualquier raíz creada.
-        val root = temp.root
-        return root.walkTopDown()
-            .filter { it.isFile && it.name in setOf("video.mp4", "audio.m4a", "merged.mp4") }
-            .toList()
-    }
+    private fun managerTempLeftovers(): List<File> =
+        temp.root.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().toList() }
 }

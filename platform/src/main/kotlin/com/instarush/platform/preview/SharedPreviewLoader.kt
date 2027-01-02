@@ -9,23 +9,22 @@ import com.instarush.domain.model.MediaKind
 import com.instarush.domain.policy.MediaMimePolicy
 import com.instarush.domain.port.MediaDownloaderPort
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 
 /** Small in-memory image previews via the same CDN and MIME checks as downloads. */
-class SharedPreviewLoader(private val downloader: MediaDownloaderPort) {
-    private val permits = Semaphore(3)
+class SharedPreviewLoader(private val downloader: MediaDownloaderPort, scope: CoroutineScope) {
     private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+    private val requests = PreviewRequests(scope, ::cached, { url, bitmap -> cache.put(url, bitmap) }, ::fetch)
 
-    suspend fun load(url: String): Bitmap? = permits.withPermit {
-        cache.get(url) ?: fetch(url)?.also { cache.put(url, it) }
-    }
+    fun cached(url: String): Bitmap? = cache.get(url)
+
+    suspend fun load(url: String, foreground: Boolean = false): Bitmap? = requests.load(url, foreground)
 
     private suspend fun fetch(url: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
