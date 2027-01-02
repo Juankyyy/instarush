@@ -1,10 +1,12 @@
 package com.instarush.android.ui
 
 import androidx.lifecycle.SavedStateHandle
+import com.instarush.domain.error.AppError
 import com.instarush.domain.model.BrowserSnapshot
 import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.model.MediaCandidate
 import com.instarush.domain.model.MediaKind
+import com.instarush.domain.model.PageStatus
 import com.instarush.domain.model.SharedContent
 import com.instarush.domain.model.SharedContentKind
 import com.instarush.domain.model.SharedHighlight
@@ -56,6 +58,168 @@ class QuickShareViewModelTest {
         assertTrue(vm.state.value.download is DownloadUiState.Completed)
         vm.select(0)
         assertEquals(DownloadUiState.Idle, vm.state.value.download)
+    }
+
+    @Test
+    fun `downloads the available selection in carousel order and retries only failures`() = runTest {
+        val handles = mutableListOf<MutableStateFlow<DownloadUiState>>()
+        val vm = batchModel(handles)
+        val video = MediaCandidate(MediaKind.Video, "https://cdninstagram.com/second.mp4")
+        val items = listOf(asset("1"), SharedMedia("2", MediaKind.Video, video, null), asset("3").copy(candidate = null))
+        vm.attach(Page(SharedContent.Media(SharedContentKind.Carousel, items, 1, true)))
+        vm.openShare("https://instagram.com/p/Carousel/?img_index=2")
+        advanceUntilIdle()
+
+        vm.enterSelectionMode()
+        assertEquals(setOf("2"), vm.state.value.carousel.selectedIds)
+        vm.select(0)
+        vm.toggleSelection(2)
+        assertEquals(setOf("2"), vm.state.value.carousel.selectedIds)
+        vm.toggleSelectAll()
+        assertEquals(setOf("1", "2"), vm.state.value.carousel.selectedIds)
+        vm.downloadSelection()
+        vm.downloadSelection()
+        runCurrent()
+        assertEquals(listOf(items[0].candidate!!.toDownloadRequest()), requests)
+        assertEquals("1", vm.state.value.carousel.activeId)
+
+        val first = DownloadUiState.Completed("content://test/first", 123)
+        handles[0].value = first
+        runCurrent()
+        assertEquals(video.toDownloadRequest(), requests[1])
+        handles[1].value = DownloadUiState.Failed(AppError.InvalidMediaFormat)
+        runCurrent()
+        assertEquals(listOf("2"), vm.state.value.carousel.failedIds)
+
+        vm.retryFailed()
+        runCurrent()
+        assertEquals(video.toDownloadRequest(), requests[2])
+        handles[2].value = DownloadUiState.Completed("content://test/second", 456)
+        runCurrent()
+        assertEquals(2, vm.state.value.carousel.savedCount)
+        vm.exitSelectionMode()
+        vm.select(0)
+        assertEquals(first, vm.state.value.download)
+        vm.downloadSelected()
+        assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun `stops after the active file and resumes only pending files`() = runTest {
+        val handles = mutableListOf<MutableStateFlow<DownloadUiState>>()
+        val vm = batchModel(handles)
+        val items = listOf(asset("1"), asset("2"))
+        vm.attach(Page(SharedContent.Media(SharedContentKind.Carousel, items, 0, false)))
+        vm.openShare("https://instagram.com/p/Carousel/")
+        runCurrent()
+        vm.enterSelectionMode()
+        vm.toggleSelectAll()
+        vm.downloadSelection()
+        runCurrent()
+        vm.stopBatch()
+        handles[0].value = DownloadUiState.Completed("content://test/first")
+        runCurrent()
+        assertEquals(1, requests.size)
+        assertEquals(listOf("2"), vm.state.value.carousel.pendingIds)
+
+        vm.resumePending()
+        runCurrent()
+        assertEquals(items[1].candidate!!.toDownloadRequest(), requests[1])
+        assertEquals(listOf("1", "2"), vm.state.value.carousel.attemptIds)
+        handles[1].value = DownloadUiState.Completed("content://test/second")
+        runCurrent()
+        assertTrue(vm.state.value.carousel.pendingIds.isEmpty())
+    }
+
+    @Test
+    fun `pauses after rate limiting and refreshes the same carousel before resuming`() = runTest {
+        val handles = mutableListOf<MutableStateFlow<DownloadUiState>>()
+        val vm = batchModel(handles)
+        val items = listOf(asset("1"), asset("2"))
+        val page = Page(SharedContent.Media(SharedContentKind.Carousel, items, 0, false))
+        vm.attach(page)
+        vm.openShare("https://instagram.com/p/Carousel/")
+        runCurrent()
+        vm.enterSelectionMode()
+        vm.toggleSelectAll()
+        vm.downloadSelection()
+        runCurrent()
+        handles[0].value = DownloadUiState.Failed(AppError.RateLimited)
+        runCurrent()
+        assertEquals(1, requests.size)
+        assertEquals(AppError.RateLimited, vm.state.value.carousel.pauseReason)
+        assertEquals(listOf("1", "2"), vm.state.value.carousel.pendingIds)
+
+        val refreshed = items[0].copy(candidate = items[0].candidate!!.copy(url = "https://cdninstagram.com/fresh.jpg"))
+        page.content = SharedContent.Media(SharedContentKind.Carousel, listOf(refreshed, items[1]), 0, false)
+        vm.retry()
+        runCurrent()
+        vm.resumePending()
+        runCurrent()
+        assertEquals(refreshed.candidate!!.toDownloadRequest(), requests[1])
+        handles[1].value = DownloadUiState.Completed("content://test/refreshed")
+        runCurrent()
+        handles[2].value = DownloadUiState.Completed("content://test/second")
+        runCurrent()
+        assertEquals(2, vm.state.value.carousel.savedCount)
+    }
+
+    @Test
+    fun `sharing a new carousel stops the old queue and ignores its active result`() = runTest {
+        val handles = mutableListOf<MutableStateFlow<DownloadUiState>>()
+        val vm = batchModel(handles)
+        val page = Page(SharedContent.Media(SharedContentKind.Carousel, listOf(asset("1"), asset("2")), 0, false))
+        vm.attach(page)
+        vm.openShare("https://instagram.com/p/First/")
+        runCurrent()
+        vm.enterSelectionMode()
+        vm.toggleSelectAll()
+        vm.downloadSelection()
+        runCurrent()
+
+        page.content = SharedContent.Media(SharedContentKind.Carousel, listOf(asset("1"), asset("3")), 0, false)
+        vm.openShare("https://instagram.com/p/Second/")
+        handles[0].value = DownloadUiState.Completed("content://test/old")
+        runCurrent()
+        assertEquals(1, requests.size)
+        assertEquals(CarouselSelectionState(), vm.state.value.carousel)
+        assertEquals(DownloadUiState.Idle, vm.state.value.download)
+    }
+
+    @Test
+    fun `continues the open Instagram challenge without discarding the batch`() = runTest {
+        val handles = mutableListOf<MutableStateFlow<DownloadUiState>>()
+        val vm = batchModel(handles)
+        val items = listOf(asset("1"), asset("2"))
+        val page = Page(SharedContent.Media(SharedContentKind.Carousel, items, 0, false))
+        val carouselUrl = "https://www.instagram.com/p/Carousel/"
+        val challenge = "https://www.instagram.com/challenge/"
+        vm.attach(page)
+        vm.openShare(carouselUrl)
+        runCurrent()
+        vm.enterSelectionMode()
+        vm.toggleSelectAll()
+        vm.downloadSelection()
+        runCurrent()
+
+        page.snapshot = BrowserSnapshot(url = challenge, pageStatus = PageStatus.Challenge)
+        handles[0].value = DownloadUiState.Completed("content://test/first")
+        runCurrent()
+        assertEquals(AppError.ChallengeRequired, vm.state.value.carousel.pauseReason)
+        assertEquals(listOf("2"), vm.state.value.carousel.pendingIds)
+
+        vm.signIn()
+        runCurrent()
+        assertEquals(challenge, page.snapshot.url)
+        assertTrue(vm.state.value.authenticating)
+        page.snapshot = BrowserSnapshot(url = carouselUrl, pageStatus = PageStatus.ContentIdle)
+        advanceUntilIdle()
+        vm.resumePending()
+        runCurrent()
+        assertEquals(items[1].candidate!!.toDownloadRequest(), requests[1])
+        handles[1].value = DownloadUiState.Completed("content://test/second")
+        runCurrent()
+        assertEquals(2, vm.state.value.carousel.savedCount)
     }
 
     @Test
@@ -306,6 +470,12 @@ class QuickShareViewModelTest {
         assertEquals(profile, vm.state.value.profile)
         assertEquals(url, page.snapshot.url)
     }
+
+    private fun batchModel(handles: MutableList<MutableStateFlow<DownloadUiState>>) =
+        QuickShareViewModel(SavedStateHandle(), global) { request ->
+            requests += request
+            MutableStateFlow<DownloadUiState>(DownloadUiState.Running(0)).also(handles::add)
+        }
 
     private fun model() = QuickShareViewModel(SavedStateHandle(), global) { request ->
         requests += request
