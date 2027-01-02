@@ -55,6 +55,13 @@ Open the content you want to save, tap **Share**, and choose how to open it:
 - **InstaRush Quick** opens the quick download window, whose header shows the same name. Pick the photo or
   video. For a carousel, swipe or tap a thumbnail to select an item.
 
+In a Quick carousel, tap **Seleccionar varios** or press and hold a thumbnail to mark more than one
+photo or video. Swipe to preview without changing your selection, or choose **Seleccionar todo**
+(**Seleccionar disponibles** when some items can't be selected). Tap **Descargar N archivos** to save
+them in carousel order. You can stop after the current file, continue pending downloads, or retry
+failed files without downloading the ones already saved during this visit. Closing Quick leaves the
+current file running and discards the rest of the queue.
+
 If Android groups both destinations under the main InstaRush icon, tap the group and choose
 **InstaRush Quick** by name. Quick has a green icon when the share sheet shows it separately.
 
