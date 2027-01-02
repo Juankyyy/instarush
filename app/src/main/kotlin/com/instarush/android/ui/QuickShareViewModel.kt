@@ -3,6 +3,7 @@ package com.instarush.android.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.instarush.domain.error.AppError
 import com.instarush.domain.model.DownloadRequest
 import com.instarush.domain.model.PageStatus
 import com.instarush.domain.model.SharedContent
@@ -19,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
@@ -43,6 +45,7 @@ internal data class QuickShareState(
     val download: DownloadUiState = DownloadUiState.Idle,
     val frameDownload: DownloadUiState = DownloadUiState.Idle,
     val avatarDownload: DownloadUiState = DownloadUiState.Idle,
+    val carousel: CarouselSelectionState = CarouselSelectionState(),
 ) {
     val canDownloadAvatar: Boolean
         get() = profile?.avatar?.candidate != null && !showingDetail && !authenticating && !busy &&
@@ -74,6 +77,8 @@ internal class QuickShareViewModel(
     private var downloadGeneration = 0
     private var lastDownload: SelectedDownload? = null
     private var lastFrameDownload: SelectedDownload? = null
+    private val carouselDownloads = CarouselDownloadCoordinator(startDownload)
+    private var batchJob: Job? = null
     private val _state = MutableStateFlow(QuickShareState(busy = globalDownload.value is DownloadUiState.Running))
     val state = _state.asStateFlow()
     val browserLink: String? get() = target ?: root
@@ -104,6 +109,7 @@ internal class QuickShareViewModel(
 
     fun openShare(text: String?) {
         pageJob?.cancel()
+        batchJob?.cancel()
         downloadGeneration++
         downloadJob?.cancel()
         lastDownload = null
@@ -133,7 +139,12 @@ internal class QuickShareViewModel(
 
     fun openPost() {
         val post = _state.value.selectedPost ?: return
-        _state.update { it.copy(showingDetail = true, issue = null, media = null, loadingMore = false) }
+        _state.update {
+            it.copy(
+                showingDetail = true, issue = null, media = null, loadingMore = false,
+                carousel = CarouselSelectionState(),
+            ).withSelectedDownload()
+        }
         target = post.url
         destination = Destination.Post
         resolve()
@@ -169,12 +180,19 @@ internal class QuickShareViewModel(
             retry()
             return true
         }
+        if (_state.value.carousel.enabled) {
+            exitSelectionMode()
+            return true
+        }
         if (!_state.value.showingDetail) return false
         pageJob?.cancel()
         target = root
         destination = Destination.Root
-        _state.update { it.copy(showingDetail = false, media = null, issue = null, loading = false) }
-        showSelectedDownload()
+        _state.update {
+            it.copy(
+                showingDetail = false, media = null, issue = null, loading = false, carousel = CarouselSelectionState(),
+            ).withSelectedDownload()
+        }
         return true
     }
 
@@ -187,8 +205,9 @@ internal class QuickShareViewModel(
         val session = page ?: return
         val link = target ?: return
         pageJob?.cancel()
-        val continuingChallenge = _state.value.issue == ShareIssue.Challenge &&
-            session.snapshot.pageStatus == PageStatus.Challenge
+        val current = _state.value
+        val continuingChallenge = session.snapshot.pageStatus == PageStatus.Challenge &&
+            (current.issue == ShareIssue.Challenge || current.carousel.pauseReason == AppError.ChallengeRequired)
         val returnPath = link.removePrefix(InstagramUrlPolicy.HOME)
         val encoded = URLEncoder.encode("/$returnPath", Charsets.UTF_8.name())
         _state.update { it.copy(authenticating = true, loading = false, loadingMore = false, issue = null) }
@@ -256,17 +275,155 @@ internal class QuickShareViewModel(
 
     fun downloadSelected(asFrame: Boolean = false) {
         val current = _state.value
-        val candidate = current.selectedMedia?.candidate ?: return
+        val asset = current.selectedMedia ?: return
+        val candidate = asset.candidate ?: return
         val key = fileKey() ?: return
-        if (current.loading || current.authenticating) return
+        val downloadTarget = target
+        if (current.loading || current.authenticating || current.carousel.enabled) return
         val shown = if (asFrame) current.frameDownload else current.download
         if (shown is DownloadUiState.Completed || shown is DownloadUiState.Running) return
         val request = if (asFrame) candidate.toFrameRequest() ?: return else candidate.toDownloadRequest()
         trackDownload(request) { update ->
             val tracked = SelectedDownload(key, update)
-            if (asFrame) lastFrameDownload = tracked else lastDownload = tracked
-            showSelectedDownload()
+            when {
+                asFrame -> {
+                    lastFrameDownload = tracked
+                    showSelectedDownload()
+                }
+                current.media?.kind == SharedContentKind.Carousel -> {
+                    if (target == downloadTarget && _state.value.media?.kind == SharedContentKind.Carousel) {
+                        updateCarousel { it.copy(results = it.results + (asset.id to update)) }
+                    }
+                }
+                else -> {
+                    lastDownload = tracked
+                    showSelectedDownload()
+                }
+            }
         }
+    }
+
+    fun enterSelectionMode(index: Int = _state.value.selectedIndex) {
+        val current = _state.value
+        val items = carouselItems(current)
+        if (current.carousel.enabled || !canStartDownload() || items.none(current.carousel::canSelect)) return
+        select(index)
+        val selected = items.getOrNull(index)?.takeIf(current.carousel::canSelect)
+        updateCarousel { it.copy(enabled = true, selectedIds = setOfNotNull(selected?.id)) }
+    }
+
+    fun toggleSelection(index: Int) {
+        val current = _state.value
+        val carousel = current.carousel
+        if (!carousel.enabled || carousel.running) return
+        val asset = carouselItems(current).getOrNull(index) ?: return
+        select(index)
+        if (carousel.attemptIds.isNotEmpty() || !carousel.canSelect(asset)) return
+        updateCarousel {
+            val ids = if (asset.id in it.selectedIds) it.selectedIds - asset.id else it.selectedIds + asset.id
+            it.copy(selectedIds = ids)
+        }
+    }
+
+    fun toggleSelectAll() {
+        val current = _state.value
+        val carousel = current.carousel
+        if (!carousel.enabled || carousel.running || carousel.attemptIds.isNotEmpty()) return
+        val ids = carouselItems(current).filter(carousel::canSelect).map(SharedMedia::id).toSet()
+        updateCarousel { it.copy(selectedIds = if (it.selectedIds == ids) emptySet() else ids) }
+    }
+
+    fun exitSelectionMode() {
+        if (!_state.value.carousel.running) updateCarousel(CarouselSelectionState::exit)
+    }
+
+    fun stopBatch() {
+        if (_state.value.carousel.running) updateCarousel { it.copy(stopping = true) }
+    }
+
+    fun abandonBatch() {
+        batchJob?.cancel()
+        updateCarousel(CarouselSelectionState::exit)
+    }
+
+    fun downloadSelection() {
+        val current = _state.value
+        if (current.carousel.attemptIds.isNotEmpty()) return
+        startBatch(carouselItems(current).filter {
+            it.id in current.carousel.selectedIds && current.carousel.canSelect(it)
+        }.map(SharedMedia::id))
+    }
+
+    fun retryFailed() {
+        val current = _state.value
+        if (current.carousel.pendingIds.isNotEmpty()) return
+        val failures = current.carousel.failedIds.toSet()
+        val ordered = carouselItems(current).map(SharedMedia::id).filter { it in failures }
+        startBatch(ordered + (failures - ordered.toSet()))
+    }
+
+    fun resumePending() {
+        val carousel = _state.value.carousel
+        startBatch(carousel.pendingIds, carousel.attemptIds)
+    }
+
+    private fun startBatch(ids: List<String>, attemptIds: List<String> = ids) {
+        val current = _state.value
+        if (ids.isEmpty() || !current.carousel.enabled || current.loading || current.authenticating ||
+            current.issue != null || !canStartDownload()
+        ) return
+        updateCarousel {
+            it.copy(
+                attemptIds = attemptIds, pendingIds = ids, activeId = null, progress = null,
+                running = true, stopping = false, pauseReason = null,
+            )
+        }
+        batchJob = viewModelScope.launch {
+            for (id in ids) {
+                if (_state.value.carousel.stopping) break
+                val pageError = when (page?.snapshot?.pageStatus) {
+                    PageStatus.LoginNeeded -> AppError.LoginRequired
+                    PageStatus.Challenge -> AppError.ChallengeRequired
+                    PageStatus.RateLimited -> AppError.RateLimited
+                    else -> null
+                }
+                if (pageError != null) {
+                    updateCarousel { it.copy(pauseReason = pageError) }
+                    break
+                }
+                val items = carouselItems(_state.value)
+                val index = items.indexOfFirst { it.id == id }
+                val asset = items.getOrNull(index)
+                val candidate = asset?.candidate
+                val result = if (candidate == null) {
+                    DownloadUiState.Failed(AppError.MediaUnavailable)
+                } else {
+                    select(index)
+                    updateCarousel { it.copy(activeId = id, progress = DownloadUiState.Running(0)) }
+                    carouselDownloads.download(candidate.toDownloadRequest()) { progress ->
+                        updateCarousel { it.copy(progress = progress) }
+                    } ?: break
+                }
+                val error = (result as? DownloadUiState.Failed)?.error
+                val pause = error?.takeIf(carouselDownloads::shouldPause)
+                updateCarousel {
+                    it.copy(
+                        results = it.results + (id to result),
+                        pendingIds = if (pause == null) it.pendingIds - id else it.pendingIds,
+                        activeId = null, progress = null, pauseReason = pause,
+                    )
+                }
+                if (pause != null) break
+            }
+            updateCarousel { it.copy(activeId = null, progress = null, running = false, stopping = false) }
+        }
+    }
+
+    private fun carouselItems(state: QuickShareState): List<SharedMedia> =
+        state.media?.takeIf { it.kind == SharedContentKind.Carousel }?.items.orEmpty()
+
+    private fun updateCarousel(transform: (CarouselSelectionState) -> CarouselSelectionState) {
+        _state.update { it.copy(carousel = transform(it.carousel)).withSelectedDownload() }
     }
 
     fun downloadAvatar() {
@@ -277,21 +434,21 @@ internal class QuickShareViewModel(
     }
 
     private fun trackDownload(request: DownloadRequest, onUpdate: (DownloadUiState) -> Unit) {
-        // Let the previous handle deliver its result before replacing its observer.
-        if (globalDownload.value is DownloadUiState.Running || lastDownload?.state is DownloadUiState.Running ||
-            lastFrameDownload?.state is DownloadUiState.Running ||
-            _state.value.avatarDownload is DownloadUiState.Running
-        ) return
+        if (!canStartDownload()) return
         val tracked = startDownload(request) ?: return
         downloadJob?.cancel()
         val downloadId = ++downloadGeneration
         onUpdate(tracked.value)
         downloadJob = viewModelScope.launch {
-            tracked.collect { update ->
+            tracked.first { update ->
                 if (downloadId == downloadGeneration) onUpdate(update)
+                update is DownloadUiState.Completed || update is DownloadUiState.Failed
             }
         }
     }
+
+    private fun canStartDownload(): Boolean =
+        !_state.value.carousel.running && globalDownload.value !is DownloadUiState.Running && downloadJob?.isActive != true
 
     private fun resolve() {
         val link = target ?: return
@@ -436,7 +593,14 @@ internal class QuickShareViewModel(
             if (requested == Destination.Stories) {
                 it.copy(stories = content, selectedStory = content.selectedIndex, loading = false).withSelectedDownload()
             } else {
-                it.copy(media = content, selectedIndex = content.selectedIndex, loading = false).withSelectedDownload()
+                val carousel = if (content.kind == SharedContentKind.Carousel) {
+                    it.carousel.copy(pauseReason = null)
+                } else {
+                    CarouselSelectionState()
+                }
+                it.copy(
+                    media = content, selectedIndex = content.selectedIndex, loading = false, carousel = carousel,
+                ).withSelectedDownload()
             }
         }
     }
@@ -455,7 +619,11 @@ internal class QuickShareViewModel(
     private fun QuickShareState.withSelectedDownload(): QuickShareState {
         val key = fileKey(this)
         return copy(
-            download = lastDownload?.takeIf { it.key == key }?.state ?: DownloadUiState.Idle,
+            download = if (media?.kind == SharedContentKind.Carousel) {
+                carousel.results[selectedMedia?.id] ?: DownloadUiState.Idle
+            } else {
+                lastDownload?.takeIf { it.key == key }?.state ?: DownloadUiState.Idle
+            },
             frameDownload = lastFrameDownload?.takeIf { it.key == key }?.state ?: DownloadUiState.Idle,
         )
     }

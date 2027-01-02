@@ -109,6 +109,52 @@
     <string name="share_stories">Historias</string>
     <string name="share_posts">Publicaciones</string>
     <string name="share_close">Cerrar ventana</string>
+    <string name="carousel_select_multiple">Seleccionar varios</string>
+    <string name="carousel_cancel_selection">Cancelar selección</string>
+    <string name="carousel_clear_selection">Deseleccionar todo</string>
+    <string name="carousel_select_all">Seleccionar todo</string>
+    <string name="carousel_select_available">Seleccionar disponibles</string>
+    <string name="carousel_item_active">Descargando</string>
+    <string name="carousel_item_pending">Pendiente</string>
+    <string name="carousel_item_failed">Error de descarga</string>
+    <string name="carousel_item_unavailable">No disponible para descargar</string>
+    <string name="carousel_item_selected">Marcado para descargar</string>
+    <string name="carousel_item_not_selected">Sin marcar</string>
+    <string name="carousel_batch_progress">Descargando %1$d de %2$d</string>
+    <string name="carousel_stop_after_current">Detener después de este archivo</string>
+    <string name="carousel_stopping">El lote se detendrá al terminar este archivo…</string>
+    <string name="carousel_summary">%1$s · %2$s · %3$s</string>
+    <string name="carousel_resume">Continuar pendientes</string>
+    <string name="carousel_reload">Volver a cargar el carrusel</string>
+    <string name="carousel_done">Listo</string>
+    <string name="carousel_leave_title">¿Salir de la descarga del carrusel?</string>
+    <string name="carousel_leave_message">El archivo en curso puede terminar. Los demás no se descargarán y los que ya guardaste seguirán en la galería.</string>
+    <string name="carousel_leave">Salir</string>
+    <string name="carousel_stay">Seguir descargando</string>
+    <plurals name="carousel_selected_count">
+        <item quantity="one">%d seleccionado</item>
+        <item quantity="other">%d seleccionados</item>
+    </plurals>
+    <plurals name="carousel_download_count">
+        <item quantity="one">Descargar %d archivo</item>
+        <item quantity="other">Descargar %d archivos</item>
+    </plurals>
+    <plurals name="carousel_retry_count">
+        <item quantity="one">Reintentar %d archivo</item>
+        <item quantity="other">Reintentar %d archivos</item>
+    </plurals>
+    <plurals name="carousel_saved_count">
+        <item quantity="one">%d guardado</item>
+        <item quantity="other">%d guardados</item>
+    </plurals>
+    <plurals name="carousel_failed_count">
+        <item quantity="one">%d fallido</item>
+        <item quantity="other">%d fallidos</item>
+    </plurals>
+    <plurals name="carousel_pending_count">
+        <item quantity="one">%d pendiente</item>
+        <item quantity="other">%d pendientes</item>
+    </plurals>
     <string name="share_back">Volver al perfil</string>
     <string name="share_return_link">Volver al enlace</string>
     <string name="share_selection_count">%1$d / %2$d</string>

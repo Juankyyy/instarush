@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -49,8 +50,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,7 +105,30 @@ internal fun QuickShareScreen(
     onOpenBrowser: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    BackHandler { if (!viewModel.back()) onClose() }
+    var confirmClose by rememberSaveable(state.carousel.enabled) { mutableStateOf<Boolean?>(null) }
+    val close = { if (state.carousel.running) confirmClose = true else onClose() }
+    val back = {
+        if (state.carousel.running) confirmClose = false else if (!viewModel.back()) onClose()
+    }
+    val dismissQuick by rememberUpdatedState(close)
+    BackHandler(onBack = back)
+    confirmClose?.let { closing ->
+        AlertDialog(
+            onDismissRequest = { confirmClose = null },
+            title = { Text(stringResource(R.string.carousel_leave_title)) },
+            text = { Text(stringResource(R.string.carousel_leave_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClose = null
+                    viewModel.abandonBatch()
+                    if (closing || !viewModel.back()) onClose()
+                }) { Text(stringResource(R.string.carousel_leave)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClose = null }) { Text(stringResource(R.string.carousel_stay)) }
+            },
+        )
+    }
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = { session.controller.webView },
@@ -123,7 +151,7 @@ internal fun QuickShareScreen(
         } else {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f))
-                    .pointerInput(onClose) { detectTapGestures { onClose() } },
+                    .pointerInput(Unit) { detectTapGestures { dismissQuick() } },
             )
             Box(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -148,8 +176,8 @@ internal fun QuickShareScreen(
                         }
                         ShareHeader(
                             title = stringResource(title),
-                            onClose = onClose,
-                            onBack = if (state.showingDetail) ({ viewModel.back() }) else null,
+                            onClose = close,
+                            onBack = if (state.showingDetail) back else null,
                         )
                         val weight = if (state.loading || state.issue != null) null else {
                             state.selectedMedia?.candidate?.let { quickFileWeight(it, state.download, mediaSize) }
@@ -165,7 +193,7 @@ internal fun QuickShareScreen(
                                     )
                                 } else {
                                     key(media) {
-                                        MediaPanel(media, state.selectedIndex, previews, weight, viewModel::select)
+                                        MediaPanel(media, state, previews, weight, viewModel)
                                     }
                                 }
                             }
@@ -181,6 +209,12 @@ internal fun QuickShareScreen(
                                     ))
                                 }
                             }
+                            state.media?.kind == SharedContentKind.Carousel && state.carousel.enabled -> {
+                                CarouselActions(state, viewModel)
+                                if (state.media?.incomplete == true && !state.carousel.running) {
+                                    PartialShare(onOpenBrowser)
+                                }
+                            }
                             state.selectedMedia != null -> {
                                 val asset = state.selectedMedia!!
                                 SavePanel(
@@ -191,14 +225,7 @@ internal fun QuickShareScreen(
                                 val incompleteStories = profile != null && state.tab == ProfileTab.Stories &&
                                     state.stories?.incomplete == true
                                 if (asset.candidate == null || state.media?.incomplete == true || incompleteStories) {
-                                    Text(
-                                        stringResource(R.string.share_partial),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    TextButton(onClick = onOpenBrowser) {
-                                        Text(stringResource(R.string.share_open_browser))
-                                    }
+                                    PartialShare(onOpenBrowser)
                                 }
                             }
                             profile != null && state.tab == ProfileTab.Posts && profile.posts.isEmpty() ->
@@ -217,6 +244,16 @@ internal fun QuickShareScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PartialShare(onOpenBrowser: () -> Unit) {
+    Text(
+        stringResource(R.string.share_partial),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TextButton(onClick = onOpenBrowser) { Text(stringResource(R.string.share_open_browser)) }
 }
 
 @Composable
@@ -281,7 +318,7 @@ private fun ShareIconButton(glyph: String, description: Int, onClick: () -> Unit
 }
 
 @Composable
-private fun Preview(
+internal fun Preview(
     url: String?,
     previews: SharedPreviewLoader,
     label: String?,
@@ -310,11 +347,12 @@ private fun Preview(
 @Composable
 private fun MediaPanel(
     media: SharedContent.Media,
-    selectedIndex: Int,
+    state: QuickShareState,
     previews: SharedPreviewLoader,
     weight: String?,
-    onSelect: (Int) -> Unit,
+    viewModel: QuickShareViewModel,
 ) {
+    val selectedIndex = state.selectedIndex
     val isStory = media.kind == SharedContentKind.Story || media.kind == SharedContentKind.Highlight
     val label = stringResource(R.string.preview_description)
     if (media.kind != SharedContentKind.Carousel) {
@@ -326,11 +364,24 @@ private fun MediaPanel(
         }
         return
     }
+    if (media.items.isEmpty()) return
+    val carousel = state.carousel
+    if (!state.loading && state.issue == null) {
+        CarouselModeAction(media, state, viewModel)
+    }
     val pager = rememberPagerState(initialPage = selectedIndex) { media.items.size }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect(onSelect) }
+    LaunchedEffect(pager, carousel.running, carousel.activeId) {
+        if (carousel.running) {
+            val index = media.items.indexOfFirst { it.id == carousel.activeId }
+            if (index >= 0) pager.scrollToPage(index)
+        } else {
+            pager.scrollToPage(viewModel.state.value.selectedIndex)
+            snapshotFlow { pager.currentPage }.collect(viewModel::select)
+        }
+    }
     Box(Modifier.fillMaxWidth().height(198.dp).clip(RoundedCornerShape(18.dp))) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { index ->
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = !carousel.running) { index ->
             val asset = media.items[index]
             Box(Modifier.fillMaxSize()) {
                 Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
@@ -342,14 +393,14 @@ private fun MediaPanel(
         }
         Chip(stringResource(R.string.share_selection_count, pager.currentPage + 1, media.items.size),
             Modifier.align(Alignment.TopEnd).padding(8.dp))
-        if (pager.currentPage > 0) {
+        if (!carousel.running && pager.currentPage > 0) {
             Box(Modifier.align(Alignment.CenterStart).padding(4.dp)) {
                 ShareIconButton("‹", R.string.share_previous_slide) {
                     scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
                 }
             }
         }
-        if (pager.currentPage < media.items.lastIndex) {
+        if (!carousel.running && pager.currentPage < media.items.lastIndex) {
             Box(Modifier.align(Alignment.CenterEnd).padding(4.dp)) {
                 ShareIconButton("›", R.string.share_next_slide) {
                     scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
@@ -361,9 +412,16 @@ private fun MediaPanel(
     LaunchedEffect(pager.currentPage) { thumbs.animateScrollToItem(pager.currentPage) }
     LazyRow(state = thumbs, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         itemsIndexed(media.items, key = { _, asset -> asset.id }) { index, asset ->
-            val description = stringResource(R.string.share_slide, index + 1)
-            Tile(asset.previewUrl, description, asset.kind == MediaKind.Video, false, index == pager.currentPage,
-                previews, Modifier.size(width = 57.dp, height = 48.dp)) {
+            val canLongPress = !carousel.enabled && !state.busy && !state.loading && state.issue == null &&
+                carousel.canSelect(asset)
+            CarouselThumbnail(
+                asset, index, index == pager.currentPage, carousel, previews,
+                onLongClick = if (canLongPress) ({
+                    viewModel.enterSelectionMode(index)
+                    scope.launch { pager.scrollToPage(index) }
+                }) else null,
+            ) {
+                if (carousel.enabled) viewModel.toggleSelection(index)
                 scope.launch { pager.animateScrollToPage(index) }
             }
         }
@@ -552,7 +610,7 @@ private fun Tile(
 }
 
 @Composable
-private fun Chip(label: String, modifier: Modifier = Modifier) {
+internal fun Chip(label: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
