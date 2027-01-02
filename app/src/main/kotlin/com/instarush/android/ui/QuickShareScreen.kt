@@ -188,11 +188,17 @@ internal fun QuickShareScreen(
                             state.showingDetail && state.tab == ProfileTab.Highlights -> R.string.share_highlights
                             else -> state.media.title()
                         }
+                        val carouselMedia = state.media?.takeIf {
+                            profile == null && it.kind == SharedContentKind.Carousel &&
+                                !state.loading && state.issue == null
+                        }
                         ShareHeader(
                             title = stringResource(title),
                             onClose = close,
                             onBack = if (state.showingDetail) back else null,
-                        )
+                        ) {
+                            CarouselModeAction(carouselMedia, state, viewModel)
+                        }
                         val weight = if (state.loading || state.issue != null) null else {
                             state.selectedMedia?.candidate?.let { quickFileWeight(it, state.download, mediaSize) }
                         }
@@ -300,7 +306,12 @@ private fun SharedContent.Media?.title(): Int = when (this?.kind) {
 }
 
 @Composable
-private fun ShareHeader(title: String, onClose: () -> Unit, onBack: (() -> Unit)?) {
+private fun ShareHeader(
+    title: String,
+    onClose: () -> Unit,
+    onBack: (() -> Unit)?,
+    actions: @Composable () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             ShareIconButton("‹", R.string.share_back, onBack)
@@ -319,6 +330,7 @@ private fun ShareHeader(title: String, onClose: () -> Unit, onBack: (() -> Unit)
             )
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         }
+        actions()
         ShareIconButton("×", R.string.share_close, onClose)
     }
 }
@@ -390,9 +402,6 @@ private fun MediaPanel(
     }
     if (media.items.isEmpty()) return
     val carousel = state.carousel
-    if (!state.loading && state.issue == null) {
-        CarouselModeAction(media, state, viewModel)
-    }
     val pager = rememberPagerState(initialPage = selectedIndex) { media.items.size }
     val scope = rememberCoroutineScope()
     val traceCarousel = Trace.isEnabled()
@@ -458,21 +467,30 @@ private fun MediaPanel(
     }
     val thumbs = rememberLazyListState(pager.currentPage)
     LaunchedEffect(pager.currentPage) { thumbs.animateScrollToItem(pager.currentPage) }
-    LazyRow(state = thumbs, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(media.items, key = { _, asset -> asset.id }) { index, asset ->
-            val canLongPress = !carousel.enabled && !state.busy && !state.loading && state.issue == null &&
-                carousel.canSelect(asset)
-            CarouselThumbnail(
-                asset, index, index == pager.currentPage, carousel, previews,
-                onLongClick = if (canLongPress) ({
-                    viewModel.enterSelectionMode(index)
-                    scope.launch { pager.scrollToPage(index) }
-                }) else null,
-            ) {
-                if (carousel.enabled) viewModel.toggleSelection(index)
-                scope.launch { pager.animateScrollToPage(index) }
+    Column {
+        LazyRow(state = thumbs, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(media.items, key = { _, asset -> asset.id }) { index, asset ->
+                val canLongPress = !carousel.enabled && !state.busy && !state.loading && state.issue == null &&
+                    carousel.canSelect(asset)
+                CarouselThumbnail(
+                    asset, index, index == pager.currentPage, carousel, previews,
+                    onLongClick = if (canLongPress) ({
+                        viewModel.enterSelectionMode(index)
+                        scope.launch { pager.scrollToPage(index) }
+                    }) else null,
+                ) {
+                    if (carousel.enabled) viewModel.toggleSelection(index)
+                    scope.launch { pager.animateScrollToPage(index) }
+                }
             }
         }
+        CarouselSelectionBar(
+            media = media,
+            carousel = carousel,
+            visible = carousel.enabled && !carousel.running && carousel.attemptIds.isEmpty() &&
+                !state.loading && state.issue == null,
+            onToggleAll = viewModel::toggleSelectAll,
+        )
     }
 }
 

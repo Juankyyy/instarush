@@ -1,9 +1,16 @@
 package com.instarush.android.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,13 +21,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,10 +55,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.instarush.android.R
@@ -74,20 +97,59 @@ internal fun CarouselArrowButton(previous: Boolean, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CarouselModeAction(
-    media: SharedContent.Media,
+    media: SharedContent.Media?,
     state: QuickShareState,
     viewModel: QuickShareViewModel,
 ) {
     val carousel = state.carousel
-    if (carousel.running || carousel.attemptIds.isNotEmpty()) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        if (carousel.enabled) {
-            TextButton(onClick = viewModel::exitSelectionMode) { Text(stringResource(R.string.carousel_cancel_selection)) }
-        } else if (media.items.any(carousel::canSelect)) {
-            TextButton(onClick = { viewModel.enterSelectionMode() }, enabled = !state.busy) {
-                Text(stringResource(R.string.carousel_select_multiple))
+    val visible = media != null && !carousel.running && carousel.attemptIds.isEmpty() &&
+        (carousel.enabled || media.items.any(carousel::canSelect))
+    val colors = MaterialTheme.colorScheme
+    val container by animateColorAsState(
+        if (carousel.enabled) colors.primary else colors.secondaryContainer,
+        tween(200),
+        label = "Carousel selection button container",
+    )
+    val content by animateColorAsState(
+        if (carousel.enabled) colors.onPrimary else colors.onSecondaryContainer,
+        tween(200),
+        label = "Carousel selection button content",
+    )
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f),
+        exit = fadeOut(tween(150)),
+    ) {
+        val label = stringResource(
+            if (carousel.enabled) R.string.carousel_cancel_selection else R.string.carousel_select_multiple,
+        )
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(label) } },
+            state = rememberTooltipState(),
+            modifier = Modifier.padding(end = 4.dp),
+        ) {
+            FilledIconToggleButton(
+                checked = carousel.enabled,
+                onCheckedChange = { checked ->
+                    if (checked) viewModel.enterSelectionMode() else viewModel.exitSelectionMode()
+                },
+                enabled = visible && (carousel.enabled || !state.busy),
+                modifier = Modifier.semantics {
+                    contentDescription = label
+                    if (!visible) hideFromAccessibility()
+                },
+                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                    containerColor = container,
+                    contentColor = content,
+                    checkedContainerColor = container,
+                    checkedContentColor = content,
+                ),
+            ) {
+                Icon(painterResource(R.drawable.ic_carousel_select_multiple), contentDescription = null)
             }
         }
     }
@@ -108,15 +170,18 @@ internal fun CarouselThumbnail(
     val result = carousel.results[asset.id]
     val saved = result is DownloadUiState.Completed
     val video = asset.kind == MediaKind.Video
-    val (mark, status) = when {
+    val (mark, resultStatus) = when {
         asset.id == carousel.activeId -> "↓" to R.string.carousel_item_active
         saved -> "" to R.string.share_saved
         carousel.attemptIds.isNotEmpty() && asset.id in carousel.pendingIds -> "…" to R.string.carousel_item_pending
         carousel.attemptIds.isNotEmpty() && result is DownloadUiState.Failed -> "!" to R.string.carousel_item_failed
         carousel.enabled && asset.candidate == null -> "–" to R.string.carousel_item_unavailable
-        checked -> "" to R.string.carousel_item_selected
-        carousel.enabled -> "○" to R.string.carousel_item_not_selected
         else -> "" to null
+    }
+    val status = resultStatus ?: when {
+        checked -> R.string.carousel_item_selected
+        carousel.enabled -> R.string.carousel_item_not_selected
+        else -> null
     }
     val description = stringResource(
         if (video) R.string.carousel_video_slide else R.string.share_slide,
@@ -150,17 +215,51 @@ internal fun CarouselThumbnail(
                 Icon(painterResource(R.drawable.ic_carousel_play), null, Modifier.size(14.dp), tint = Color.White)
             }
         }
-        if (status != null) {
+        if (resultStatus != null) {
             CarouselBadge(Modifier.align(Alignment.BottomEnd), saved = saved) {
-                if (saved || status == R.string.carousel_item_selected) {
+                if (saved) {
                     Icon(
                         painterResource(R.drawable.ic_carousel_check),
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = if (saved) CarouselSavedIcon else Color.White,
+                        tint = CarouselSavedIcon,
                     )
                 } else {
                     Text(mark, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        } else {
+            AnimatedVisibility(
+                visible = carousel.enabled,
+                modifier = Modifier.align(Alignment.BottomEnd),
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(150)),
+            ) {
+                val colors = MaterialTheme.colorScheme
+                Box(
+                    Modifier.padding(3.dp).size(22.dp)
+                        .background(CarouselOverlay, CircleShape)
+                        .border(1.dp, Color.White, CircleShape)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedVisibility(
+                        visible = checked,
+                        enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.8f),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().background(colors.primary, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_carousel_check),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = colors.onPrimary,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -177,6 +276,76 @@ private fun CarouselBadge(modifier: Modifier, saved: Boolean = false, content: @
         contentAlignment = Alignment.Center,
     ) {
         content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CarouselSelectionBar(
+    media: SharedContent.Media,
+    carousel: CarouselSelectionState,
+    visible: Boolean,
+    onToggleAll: () -> Unit,
+) {
+    val count = carousel.selectedIds.size
+    val available = media.items.count(carousel::canSelect)
+    var previousCount by remember { mutableIntStateOf(count) }
+    var previousAvailable by remember { mutableIntStateOf(available) }
+    if (visible) {
+        SideEffect {
+            previousCount = count
+            previousAvailable = available
+        }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200)) + expandVertically(tween(200), expandFrom = Alignment.Top),
+        exit = fadeOut(tween(150)) + shrinkVertically(tween(150), shrinkTowards = Alignment.Top),
+    ) {
+        val displayedCount = if (visible) count else previousCount
+        val displayedAvailable = if (visible) available else previousAvailable
+        val selection = when {
+            displayedCount == 0 -> ToggleableState.Off
+            displayedCount == displayedAvailable -> ToggleableState.On
+            else -> ToggleableState.Indeterminate
+        }
+        val label = stringResource(when {
+            selection == ToggleableState.On -> R.string.carousel_clear_selection
+            media.incomplete || displayedAvailable < media.items.size -> R.string.carousel_select_available
+            else -> R.string.carousel_select_all
+        })
+        val enabled = visible && displayedAvailable > 0
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                .padding(start = 12.dp, end = 4.dp)
+                .semantics { if (!visible) hideFromAccessibility() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                pluralStringResource(
+                    R.plurals.carousel_selected_count, displayedCount, displayedCount, displayedAvailable,
+                ),
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = { PlainTooltip { Text(label) } },
+                state = rememberTooltipState(),
+                enableUserInput = enabled,
+            ) {
+                TriStateCheckbox(
+                    state = selection,
+                    onClick = onToggleAll,
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+                    enabled = enabled,
+                    colors = CheckboxDefaults.colors(uncheckedColor = MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
     }
 }
 
@@ -207,32 +376,16 @@ internal fun CarouselActions(state: QuickShareState, viewModel: QuickShareViewMo
         }
         carousel.attemptIds.isEmpty() -> {
             val count = carousel.selectedIds.size
-            val media = state.media ?: return
-            val available = media.items.count(carousel::canSelect)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    pluralStringResource(R.plurals.carousel_selected_count, count, count),
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = viewModel::toggleSelectAll, enabled = available > 0) {
-                    Text(stringResource(
-                        when {
-                            count == available && available > 0 -> R.string.carousel_clear_selection
-                            media.incomplete || available < media.items.size -> R.string.carousel_select_available
-                            else -> R.string.carousel_select_all
-                        },
-                    ))
-                }
-            }
             Button(
                 onClick = viewModel::downloadSelection,
                 enabled = count > 0 && !state.busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) { Text(pluralStringResource(R.plurals.carousel_download_count, count, count)) }
+            ) {
+                Text(
+                    if (count == 0) stringResource(R.string.carousel_save_selection)
+                    else pluralStringResource(R.plurals.carousel_save_count, count, count),
+                )
+            }
         }
         else -> CarouselSummary(state, viewModel)
     }
