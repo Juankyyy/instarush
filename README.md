@@ -79,7 +79,9 @@ Tap **foto de perfil** (Profile photo) next to **@username** to save the profile
 3. Tap **Detectar archivo** (Detect file).
 
 In either flow, choose **Guardar** or **Descargar** to save a photo. For a video, choose
-**Guardar vídeo** (Save video) or **Guardar fotograma (PNG)** (Save frame). The PNG contains
+**Guardar vídeo** (Save video) or **Guardar fotograma (PNG)** (Save frame). In Quick, the
+frame action is the circular image button next to **Guardar vídeo**. In a carousel, it
+appears when you select a video and disappears when you select a photo. The PNG contains
 frame 5 (the sixth frame, or the last if the clip is shorter) at the resolution and orientation
 of Instagram's video. PNG encoding adds no lossy compression. If the audio is a separate file,
 saving a frame downloads only the video track.

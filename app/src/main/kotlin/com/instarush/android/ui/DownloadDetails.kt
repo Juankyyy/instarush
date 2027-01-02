@@ -80,7 +80,11 @@ internal fun mediaDimensions(candidate: MediaCandidate, unknownDimensions: Int):
 internal data class TransferSize(val bytes: Long?)
 
 @Composable
-internal fun DownloadProgressLine(running: DownloadUiState.Running, modifier: Modifier = Modifier) {
+internal fun DownloadProgressLine(
+    running: DownloadUiState.Running,
+    modifier: Modifier = Modifier,
+    transferLabel: Int? = null,
+) {
     val copied = localizedBytes(running.bytesCopied)
     val total = running.totalBytes?.takeIf { it > 0L }
     val fraction = total?.let { (running.bytesCopied.toDouble() / it).coerceIn(0.0, 1.0) }
@@ -92,20 +96,20 @@ internal fun DownloadProgressLine(running: DownloadUiState.Running, modifier: Mo
             R.string.download_progress_of, copied, localizedBytes(total), (fraction * 100).toInt(),
         )
     }
-    val preparationLabel = when (running.preparation) {
+    val statusLabel = when (running.preparation) {
         DownloadPreparation.Video -> R.string.preparing_video
         DownloadPreparation.Frame -> R.string.preparing_frame
-        null -> null
+        null -> transferLabel
     }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (preparationLabel != null) {
+        if (statusLabel != null) {
             Text(
-                text = stringResource(preparationLabel),
+                text = stringResource(statusLabel),
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        if (fraction == null || preparationLabel != null) {
+        if (fraction == null || running.preparation != null) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         } else {
             LinearProgressIndicator(progress = { fraction.toFloat() }, modifier = Modifier.fillMaxWidth())

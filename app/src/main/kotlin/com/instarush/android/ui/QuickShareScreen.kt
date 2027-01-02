@@ -2,6 +2,14 @@ package com.instarush.android.ui
 
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +50,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,9 +80,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -666,40 +676,67 @@ private fun SavePanel(
             )
         }
     }
-    Button(
-        onClick = onSave,
-        enabled = asset.candidate != null && !busy && download !is DownloadUiState.Completed,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(label))
+        Button(
+            onClick = onSave,
+            enabled = asset.candidate != null && !busy && download !is DownloadUiState.Completed,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) {
+            Text(stringResource(label))
+        }
+        AnimatedVisibility(
+            visible = video,
+            enter = expandHorizontally(tween(260), expandFrom = Alignment.End) +
+                fadeIn(tween(170, delayMillis = 80)) +
+                scaleIn(tween(200, delayMillis = 60), initialScale = 0.88f),
+            exit = shrinkHorizontally(tween(260), shrinkTowards = Alignment.End) +
+                fadeOut(tween(130)) + scaleOut(tween(180), targetScale = 0.88f),
+        ) {
+            val frameLabel = stringResource(R.string.save_video_frame)
+            val frameStatus = when (frame) {
+                is DownloadUiState.Running -> stringResource(R.string.saving_frame)
+                is DownloadUiState.Completed -> stringResource(R.string.frame_saved)
+                else -> null
+            }
+            Box(Modifier.padding(start = 8.dp)) {
+                OutlinedIconButton(
+                    onClick = onSaveFrame,
+                    enabled = video && !busy && frame !is DownloadUiState.Completed,
+                    modifier = Modifier.size(48.dp).semantics {
+                        if (!video) hideFromAccessibility()
+                        if (frameStatus != null) stateDescription = frameStatus
+                    },
+                    shape = CircleShape,
+                ) {
+                    Icon(painterResource(R.drawable.ic_video_frame), contentDescription = frameLabel)
+                }
+            }
+        }
     }
     if (download != DownloadUiState.Idle) DownloadFeedback(download)
-    if (video) {
-        val frameLabel = when (frame) {
-            is DownloadUiState.Completed -> R.string.frame_saved
-            is DownloadUiState.Running -> R.string.saving_frame
-            else -> R.string.save_video_frame
-        }
-        OutlinedButton(
-            onClick = onSaveFrame,
-            enabled = !busy && frame !is DownloadUiState.Completed,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text(stringResource(frameLabel))
-        }
-        if (frame != DownloadUiState.Idle) DownloadFeedback(frame)
+    if (video && frame != DownloadUiState.Idle) {
+        DownloadFeedback(frame, transferLabel = R.string.saving_frame, completedLabel = R.string.frame_saved)
     }
     if (download == DownloadUiState.Idle && frame == DownloadUiState.Idle) DownloadFeedback(download, busy)
 }
 
 @Composable
-private fun DownloadFeedback(download: DownloadUiState, busy: Boolean = false) {
+private fun DownloadFeedback(
+    download: DownloadUiState,
+    busy: Boolean = false,
+    transferLabel: Int? = null,
+    completedLabel: Int? = null,
+) {
     val status = when {
         download is DownloadUiState.Running -> {
-            DownloadProgressLine(download)
+            DownloadProgressLine(download, transferLabel = transferLabel)
             return
         }
         download is DownloadUiState.Failed -> download.error.toUiMessage().toStringRes()
+        download is DownloadUiState.Completed -> completedLabel ?: return
         download == DownloadUiState.Idle && busy -> R.string.share_download_busy
         else -> return
     }
