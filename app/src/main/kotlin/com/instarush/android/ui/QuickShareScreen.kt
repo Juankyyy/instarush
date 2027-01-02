@@ -1,5 +1,6 @@
 package com.instarush.android.ui
 
+import android.os.Trace
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -59,7 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -102,7 +102,11 @@ import com.instarush.domain.port.DownloadUiState
 import com.instarush.domain.port.MediaSizePort
 import com.instarush.platform.QuickShareSession
 import com.instarush.platform.preview.SharedPreviewLoader
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -334,10 +338,20 @@ internal fun Preview(
     label: String?,
     modifier: Modifier = Modifier,
     fit: Boolean = false,
+    foreground: Boolean = false,
+    traceCarousel: Boolean = false,
 ) {
-    val bitmap by produceState<ImageBitmap?>(null, url, previews) {
-        value = null
-        value = url?.let { previews.load(it)?.asImageBitmap() }
+    var bitmap by remember(url, previews) {
+        mutableStateOf(url?.let(previews::cached)?.asImageBitmap())
+    }
+    LaunchedEffect(url, previews, foreground, traceCarousel) {
+        if (url == null) return@LaunchedEffect
+        if (bitmap != null) {
+            if (traceCarousel) traceCarouselOperation("InstaRush carousel preview cached") {}
+        } else {
+            val load: suspend () -> Unit = { bitmap = previews.load(url, foreground)?.asImageBitmap() }
+            if (traceCarousel) traceCarouselOperation("InstaRush carousel preview wait", load) else load()
+        }
     }
     Box(
         modifier.background(MaterialTheme.colorScheme.surfaceVariant),
@@ -368,7 +382,7 @@ private fun MediaPanel(
     if (media.kind != SharedContentKind.Carousel) {
         val asset = media.items.getOrNull(selectedIndex) ?: return
         Box(Modifier.fillMaxWidth().height(if (isStory) 238.dp else 198.dp).clip(RoundedCornerShape(18.dp))) {
-            Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
+            Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true, foreground = true)
             if (asset.kind == MediaKind.Video) VideoTag(Modifier.align(Alignment.BottomStart).padding(8.dp))
             if (weight != null) Chip(weight, Modifier.align(Alignment.BottomEnd).padding(8.dp))
         }
@@ -381,6 +395,14 @@ private fun MediaPanel(
     }
     val pager = rememberPagerState(initialPage = selectedIndex) { media.items.size }
     val scope = rememberCoroutineScope()
+    val traceCarousel = Trace.isEnabled()
+    if (traceCarousel) {
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.isScrollInProgress }.collectLatest { scrolling ->
+                if (scrolling) traceCarouselOperation("InstaRush carousel scroll") { awaitCancellation() }
+            }
+        }
+    }
     LaunchedEffect(pager, carousel.running, carousel.activeId) {
         if (carousel.running) {
             val index = media.items.indexOfFirst { it.id == carousel.activeId }
@@ -390,11 +412,27 @@ private fun MediaPanel(
             snapshotFlow { pager.currentPage }.collect(viewModel::select)
         }
     }
+    LaunchedEffect(pager, previews, carousel.running) {
+        if (!carousel.running) {
+            snapshotFlow { pager.settledPage }.collectLatest { page ->
+                for (index in listOf(page + 1, page - 1)) {
+                    val url = media.items.getOrNull(index)?.previewUrl ?: continue
+                    // Let a page entering the viewport join an ongoing prefetch during the swipe.
+                    snapshotFlow { !pager.isScrollInProgress }.first { it }
+                    if (pager.settledPage != page) break
+                    previews.load(url)
+                }
+            }
+        }
+    }
     Box(Modifier.fillMaxWidth().height(198.dp).clip(RoundedCornerShape(18.dp))) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = !carousel.running) { index ->
             val asset = media.items[index]
             Box(Modifier.fillMaxSize()) {
-                Preview(asset.previewUrl, previews, label, Modifier.fillMaxSize(), fit = true)
+                Preview(
+                    asset.previewUrl, previews, label, Modifier.fillMaxSize(),
+                    fit = true, foreground = true, traceCarousel = traceCarousel,
+                )
                 if (asset.kind == MediaKind.Video) VideoTag(Modifier.align(Alignment.BottomStart).padding(8.dp))
                 if (index == selectedIndex && weight != null) {
                     Chip(weight, Modifier.align(Alignment.BottomEnd).padding(8.dp))
@@ -634,6 +672,16 @@ internal fun Chip(label: String, modifier: Modifier = Modifier) {
 @Composable
 private fun VideoTag(modifier: Modifier = Modifier) {
     Chip(stringResource(R.string.share_video), modifier)
+}
+
+private suspend fun traceCarouselOperation(section: String, block: suspend () -> Unit) {
+    val cookie = System.identityHashCode(currentCoroutineContext())
+    Trace.beginAsyncSection(section, cookie)
+    try {
+        block()
+    } finally {
+        Trace.endAsyncSection(section, cookie)
+    }
 }
 
 @Composable

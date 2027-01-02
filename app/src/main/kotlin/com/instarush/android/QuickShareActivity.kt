@@ -55,7 +55,7 @@ class QuickShareActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         session = app.ports.quickShareSession(this)
-        val previews = SharedPreviewLoader(app.ports.downloader)
+        val previews = SharedPreviewLoader(app.ports.downloader, lifecycleScope)
         viewModel.attach(session.page)
         if (savedInstanceState == null) receiveShare(intent)
         setContent {

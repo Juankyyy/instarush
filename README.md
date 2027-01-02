@@ -86,7 +86,7 @@ frame 5 (the sixth frame, or the last if the clip is shorter) at the resolution 
 of Instagram's video. PNG encoding adds no lossy compression. If the audio is a separate file,
 saving a frame downloads only the video track.
 
-For a photo, Quick
+Quick preloads neighboring carousel previews while you pause on an item. For a photo, Quick
 keeps the highest resolution it can verify from Instagram's media variants and saves the
 file as delivered, without recompressing it.
 
