@@ -126,6 +126,46 @@ test("pure photo metadata keeps previews separate and conflicting order is rejec
   assert.equal(resolveSharedPage(`${origin}/p/Car/`).status, "unsupported");
 });
 
+test("lower resolution snapshots do not replace a carousel's best photo", () => {
+  const metadata = new ShareMetadata(() => null);
+  const items = [photo("1"), photo("2")];
+  metadata.observe({ id: "9", code: "Car", carousel_media: items });
+  items.forEach(item => metadata.observe(item));
+  metadata.observe({
+    id: "1", display_url: `${cdn}/1-medium.jpg`,
+    dimensions: { width: 640, height: 800 }, thumbnail_src: `${cdn}/1-new-thumb.jpg`,
+  });
+  metadata.observe({ id: "1", display_url: `${cdn}/1-unknown.jpg` });
+
+  setup("/p/Car/", registry(metadata));
+  const result = resolveSharedPage(`${origin}/p/Car/`);
+  if (result.status !== "media") throw new Error("Missing carousel");
+  const first = result.items[0];
+  assert.equal(first.url, `${cdn}/1-full.jpg`);
+  assert.equal(first.previewUrl, `${cdn}/1-new-thumb.jpg`);
+  assert.deepEqual([first.width, first.height], [1080, 1350]);
+
+  metadata.observe({ id: "1", display_url: `${cdn}/1-fresh.jpg`, dimensions: { width: 1080, height: 1350 } });
+  assert.equal(metadata.asset("1")?.url, `${cdn}/1-fresh.jpg`);
+});
+
+test("a photo uses the verified variant with the most pixels, including the direct display URL", () => {
+  const metadata = new ShareMetadata(() => null);
+  metadata.observe({
+    id: "1", display_url: `${cdn}/1-portrait.jpg`, dimensions: { width: 1080, height: 1920 },
+    display_resources: [
+      { src: `${cdn}/1-wide.jpg`, config_width: 1200, config_height: 900 },
+      { src: `${cdn}/1-thumb.jpg`, config_width: 320, config_height: 400 },
+    ],
+  });
+  assert.equal(metadata.asset("1")?.url, `${cdn}/1-portrait.jpg`);
+  assert.equal(metadata.asset("1")?.previewUrl, `${cdn}/1-thumb.jpg`);
+  metadata.observe({
+    id: "1", display_url: `${cdn}/1-larger.jpg`, dimensions: { width: 1440, height: 1920 },
+  });
+  assert.equal(metadata.asset("1")?.url, `${cdn}/1-larger.jpg`);
+});
+
 test("a single-video post can use its canonical player without an article timestamp", () => {
   const source = registry(new ShareMetadata(() => null));
   setup("/p/Video1/", source);

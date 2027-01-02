@@ -12,6 +12,13 @@ export interface ShareAsset extends Partial<MediaDimensions> {
 
 interface MediaRecord extends ShareAsset {
   owner?: string;
+  image?: ImageVersion;
+}
+
+interface ImageVersion {
+  url: string;
+  width: number;
+  dimensions?: MediaDimensions;
 }
 
 export interface SharePost {
@@ -64,7 +71,7 @@ function highlightSummary(item: Json, inTray = false): ShareHighlight | undefine
   const cover = object(item.cover_media);
   const previewUrl = progressiveUrl(object(cover?.cropped_image_version)?.url) ??
     progressiveUrl(object(item.cover_media_cropped_thumbnail)?.url) ??
-    progressiveUrl(cover?.thumbnail_src) ?? (cover && imageVersions(cover).preview);
+    progressiveUrl(cover?.thumbnail_src) ?? (cover && coverPreview(cover));
   return { id, title, previewUrl };
 }
 
@@ -72,23 +79,44 @@ function highlightOwner(item: Json): string | undefined {
   return username(object(item.owner)?.username) ?? username(object(item.user)?.username);
 }
 
-function imageVersions(item: Json): { full?: string; preview?: string; dimensions?: MediaDimensions } {
+function coverPreview(item: Json): string | undefined {
+  const images = imageVersions(item);
+  return images.preview ?? images.full?.url;
+}
+
+function compareImageVersions(left: ImageVersion, right: ImageVersion): number {
+  if (left.dimensions && right.dimensions) {
+    const pixels = (size: MediaDimensions) => size.width * size.height;
+    return pixels(left.dimensions) - pixels(right.dimensions);
+  }
+  if (left.dimensions || right.dimensions) return left.dimensions ? 1 : -1;
+  return left.width - right.width;
+}
+
+function imageVersions(item: Json): { full?: ImageVersion; preview?: string } {
   const variants = [...list(object(item.image_versions2)?.candidates).slice(0, 16),
     ...list(item.display_resources).slice(0, 16)]
-    .flatMap(value => {
+    .flatMap<ImageVersion>(value => {
       const variant = object(value);
       const url = progressiveUrl(variant?.url ?? variant?.src);
-      const width = variant?.width ?? variant?.config_width;
+      const width = Number(variant?.width ?? variant?.config_width);
       const height = variant?.height ?? variant?.config_height;
-      return url ? [{ url, width: Number(width) || 0, dimensions: mediaDimensions(width, height) }] : [];
-    })
-    .sort((a, b) => b.width - a.width);
+      return url ? [{
+        url,
+        width: Number.isSafeInteger(width) && width > 0 ? width : 0,
+        dimensions: mediaDimensions(width, height),
+      }] : [];
+    });
+  const directUrl = progressiveUrl(item.display_url) ?? progressiveUrl(item.display_src);
+  const dimensions = mediaDimensions(object(item.dimensions)?.width, object(item.dimensions)?.height);
+  const direct: ImageVersion | undefined = directUrl
+    ? { url: directUrl, width: dimensions?.width ?? 0, dimensions } : undefined;
+  const full = [...variants, ...(direct ? [direct] : [])].sort((a, b) => compareImageVersions(b, a))[0];
+  const preview = variants.filter(value => value.width > 0 && value.width <= 640)
+    .sort((a, b) => b.width - a.width)[0];
   return {
-    full: variants[0]?.url ?? progressiveUrl(item.display_url ?? item.display_src) ?? undefined,
-    dimensions: variants[0]?.dimensions ??
-      (!variants.length ? mediaDimensions(object(item.dimensions)?.width, object(item.dimensions)?.height) : undefined),
-    preview: progressiveUrl(item.thumbnail_src) ??
-      variants.find(value => value.width > 0 && value.width <= 640)?.url ?? variants[0]?.url,
+    full,
+    preview: progressiveUrl(item.thumbnail_src) ?? preview?.url,
   };
 }
 
@@ -140,13 +168,16 @@ export class ShareMetadata {
         const owner = username(object(item.user)?.username ?? object(item.owner)?.username);
         const conflict = previous === null || (previous?.owner && owner && previous.owner !== owner);
         const kind = video || previous?.kind === "video" ? "video" : "image";
-        const dimensions = kind === "image" ? images.dimensions ??
-          ((!images.full || images.full === previous?.url) ? previous : undefined) : undefined;
+        const known = previous?.image;
+        const incoming = images.full;
+        let image = kind === "image" ? incoming : undefined;
+        if (kind === "image" && known && (!image || compareImageVersions(known, image) > 0)) image = known;
         const record: MediaRecord = {
           id, kind, owner: owner ?? previous?.owner,
-          url: kind === "image" ? images.full ?? previous?.url : undefined,
-          previewUrl: images.preview ?? images.full ?? previous?.previewUrl,
-          ...mediaDimensions(dimensions?.width, dimensions?.height),
+          image, url: image?.url,
+          previewUrl: images.preview ??
+            (kind === "image" ? previous?.previewUrl ?? incoming?.url : incoming?.url ?? previous?.previewUrl),
+          ...image?.dimensions,
         };
         keepBounded(this.media, id, conflict ? null : record, 360);
         if (code) this.rememberPost(code, { ids: [id], carousel: false });
@@ -210,7 +241,7 @@ export class ShareMetadata {
       const images = imageVersions(node);
       if (profile.posts.has(code) || profile.posts.size < 160) {
         profile.posts.set(code, {
-          url: `/${isReel ? "reel" : "p"}/${code}/`, previewUrl: images.preview ?? images.full, carousel, video,
+          url: `/${isReel ? "reel" : "p"}/${code}/`, previewUrl: images.preview ?? images.full?.url, carousel, video,
         });
       }
     }

@@ -86,9 +86,14 @@ frame 5 (the sixth frame, or the last if the clip is shorter) at the resolution 
 of Instagram's video. PNG encoding adds no lossy compression. If the audio is a separate file,
 saving a frame downloads only the video track.
 
+For a photo, Quick
+keeps the highest resolution it can verify from Instagram's media variants and saves the
+file as delivered, without recompressing it.
+
 The confirmation dialog and **InstaRush Quick** show the selected file's dimensions and size when
-available. Quick uses `?×?` for unknown dimensions and shows the file size in the lower-right corner
-of the preview, updating it to the saved file's size after download. The download bar shows how
+available. Quick uses `?×?` for unknown dimensions and shows the size reported by the server
+in the lower-right corner of the preview. After saving, Quick shows the actual saved size.
+The download bar shows how
 much has downloaded, the total and the percentage. If the server doesn't provide the total,
 the bar still shows how much has downloaded. Videos with separate
 audio show **Preparando vídeo…** (Preparing video) while the app joins both tracks.
